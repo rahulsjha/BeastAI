@@ -83,7 +83,7 @@ export function LiveTranscript({
   onRemoveJob,
   onClearFinished,
 }: {
-  /** The always-on listening engine (owned by the app page, runs with the panel closed too). */
+  /** The meeting transcript engine; it hears nothing until You or Interviewer is pressed. */
   t: LiveTranscriptEngine;
   onAnswer: (question: string, entryId: number | undefined, source: "auto" | "manual", mode?: string) => void;
   onClose: () => void;
@@ -147,27 +147,6 @@ export function LiveTranscript({
             {waitingCount > 0 ? `${waitingCount} waiting` : answering ? "Answering" : ""}
           </span>
         )}
-        {/* Auto-answer: which speakers' questions are answered automatically */}
-        <div className="flex items-center gap-1 whitespace-nowrap text-[11px] text-muted-foreground select-none">
-          <span title="Answer questions automatically">Auto:</span>
-          {([
-            ["Interviewer", t.autoAnswer, t.setAutoAnswer],
-            ["You", t.autoAnswerYou, t.setAutoAnswerYou],
-          ] as const).map(([label, on, set]) => (
-            <button
-              key={label}
-              role="switch"
-              aria-checked={on}
-              onClick={() => set(!on)}
-              className={`rounded-full border px-2 py-0.5 text-[10px] ${
-                on ? "border-green-500/40 bg-green-500/15 text-green-300" : "border-input/50 text-muted-foreground"
-              }`}
-              title={`${on ? "Stop" : "Start"} answering ${label === "You" ? "your" : "the interviewer's"} questions automatically`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
         <Button
           size="icon"
           variant={showHistory ? "default" : "ghost"}
@@ -199,8 +178,8 @@ export function LiveTranscript({
       <div ref={listRef} className="max-h-64 overflow-y-auto px-3 py-2 space-y-1.5">
         {t.entries.length === 0 ? (
           <p className="py-3 text-center text-[11px] text-muted-foreground select-none">
-            <b>You</b> = your mic. <b>Interviewer</b> = the computer’s audio (Zoom/Meet/Teams/any app), captured
-            automatically — no tab sharing.
+            <b>You</b> = your mic. <b>Interviewer</b> = the computer’s audio (Zoom/Meet/Teams/any app), no tab
+            sharing. Press one to start, then <b>Answer</b> next to a line to answer it.
           </p>
         ) : (
           t.entries.map((e) => {

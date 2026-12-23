@@ -14,6 +14,8 @@ Rule of thumb: **speed for talking, accuracy for coding.** If a question expects
 working/debuggable code, route to Opus via CLI and accept ~15s. Everything else
 goes to Groq for near-instant answers.
 
+These are the defaults. **⚡ Fast / Opus 5.5** next to the modes switches the model in any mode.
+
 ## Measured results
 
 | Model | Avg time | Rich answer | Code 3/3 runs | Diagrams | Cost |

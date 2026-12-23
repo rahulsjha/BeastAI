@@ -8,7 +8,6 @@ import {
   cleanTranscript,
   isNoiseTranscript,
   looksLikeQuestion,
-  splitQuestions,
 } from "@/lib/functions/transcript-filter";
 
 export type Speaker = "you" | "interviewer";
@@ -49,7 +48,6 @@ const txlog = (event: string, data: Record<string, unknown> = {}) => {
 export type LiveTranscriptEngine = ReturnType<typeof useLiveTranscript>;
 
 export function useLiveTranscript(opts: {
-  onQuestion?: (text: string, entryId: number, mode?: string) => void;
   getMode?: () => string;
 }) {
   const { selectedSttProvider, allSttProviders } = useApp();
@@ -57,9 +55,6 @@ export function useLiveTranscript(opts: {
   const [mic, setMic] = useState<SourceState>("off");
   const [share, setShare] = useState<SourceState>("off");
   const [error, setError] = useState<string | null>(null);
-  // Auto-answer per speaker: interviewer questions, and your own questions too.
-  const [autoAnswer, setAutoAnswer] = useState(true);
-  const [autoAnswerYou, setAutoAnswerYou] = useState(true);
   const [speaking, setSpeaking] = useState<Record<Speaker, boolean>>({
     you: false,
     interviewer: false,
@@ -70,12 +65,6 @@ export function useLiveTranscript(opts: {
   const nativeUnlisten = useRef<(() => void) | null>(null);
   const vads = useRef<Partial<Record<Speaker, MicVAD>>>({});
   const streams = useRef<Partial<Record<Speaker, MediaStream>>>({});
-  const autoRef = useRef(autoAnswer);
-  autoRef.current = autoAnswer;
-  const autoYouRef = useRef(autoAnswerYou);
-  autoYouRef.current = autoAnswerYou;
-  const onQuestionRef = useRef(opts.onQuestion);
-  onQuestionRef.current = opts.onQuestion;
   const getModeRef = useRef(opts.getMode);
   getModeRef.current = opts.getMode;
   const sttRef = useRef({ selectedSttProvider, allSttProviders });
@@ -117,14 +106,6 @@ export function useLiveTranscript(opts: {
       const isQuestion = looksLikeQuestion(clean);
       update(id, { text: clean, status: "done", isQuestion });
       txlog("shown", { id, speaker, text: clean, isQuestion });
-      const auto = speaker === "interviewer" ? autoRef.current : autoYouRef.current;
-      if (isQuestion && auto) {
-        // Several questions in one breath → one queued job each.
-        for (const q of splitQuestions(clean)) {
-          txlog("auto_answer", { id, text: q });
-          onQuestionRef.current?.(q, id, mode);
-        }
-      }
     } catch (e) {
       update(id, {
         status: "error",
@@ -317,7 +298,7 @@ export function useLiveTranscript(opts: {
     // automatically by the desktop app.
     setShare("off");
     setError(
-      "Interviewer audio is captured automatically in the desktop app. In the browser, use the mic, screenshots or Solve screen."
+      "Interviewer audio is captured automatically in the desktop app. In the browser, use the mic or screenshots."
     );
   }, [share, startSource, stopSource]);
 
@@ -337,10 +318,6 @@ export function useLiveTranscript(opts: {
     share,
     error,
     speaking,
-    autoAnswer,
-    setAutoAnswer,
-    autoAnswerYou,
-    setAutoAnswerYou,
     toggleMic,
     toggleShare,
     clear,

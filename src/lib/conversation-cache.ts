@@ -1,6 +1,7 @@
 // Small local copy of recent conversations, so any conversation can be reopened
 // and continued (History → Continue) even where the database isn't available
 // (browser test). Screenshots are kept as small thumbnails only.
+import { removeSummaries } from "@/lib/conversation-context";
 import type { AttachedFile, ChatConversation } from "@/types";
 
 const KEY = "beast_conversations_v1";
@@ -90,6 +91,7 @@ export function getCachedConversation(id: string): ChatConversation | null {
 
 /** Forget cached conversations (after the user deletes them). */
 export function removeCachedConversations(ids: string[] | "all") {
+  removeSummaries(ids);
   try {
     if (ids === "all") return localStorage.removeItem(KEY);
     const drop = new Set(ids);

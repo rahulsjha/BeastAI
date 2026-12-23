@@ -68,11 +68,7 @@ export interface UseCompletionReturn {
   /** Direct state setter for advanced use cases */
   setState: Dispatch<SetStateAction<any>>;
 
-  // Voice Activity Detection (VAD) and microphone
-  /** Whether Voice Activity Detection is enabled */
-  enableVAD: boolean;
-  /** Function to toggle VAD state */
-  setEnableVAD: Dispatch<SetStateAction<boolean>>;
+  // Microphone
   /** Whether microphone is currently open/active */
   micOpen: boolean;
   /** Function to control microphone state */

@@ -43,8 +43,8 @@ export const DEFAULT_SHORTCUT_ACTIONS: ShortcutAction[] = [
   },
   {
     id: "system_audio",
-    name: "Auto on / off",
-    description: "Pause or resume Auto (hear you + interviewer, answer questions automatically)",
+    name: "Voice input",
+    description: "Start or stop the mic; what you say appears live in the question box",
     defaultKey: {
       macos: "cmd+shift+m",
       windows: "ctrl+shift+m",
@@ -53,8 +53,8 @@ export const DEFAULT_SHORTCUT_ACTIONS: ShortcutAction[] = [
   },
   {
     id: "audio_recording",
-    name: "Auto on / off (alt)",
-    description: "Same as the Auto shortcut: pause or resume automatic answers",
+    name: "Voice input (alt)",
+    description: "Same as the Voice input shortcut",
     defaultKey: {
       macos: "cmd+shift+a",
       windows: "ctrl+shift+a",
@@ -99,16 +99,6 @@ export const DEFAULT_SHORTCUT_ACTIONS: ShortcutAction[] = [
       macos: "cmd+shift+enter",
       windows: "ctrl+shift+enter",
       linux: "ctrl+shift+enter",
-    },
-  },
-  {
-    id: "solve_screen",
-    name: "Solve screen",
-    description: "Start/stop monitoring the screen and answering new questions",
-    defaultKey: {
-      macos: "cmd+shift+o",
-      windows: "ctrl+shift+o",
-      linux: "ctrl+shift+o",
     },
   },
 ];

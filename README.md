@@ -71,8 +71,8 @@ Code and Debug use **Claude Opus** through your own Claude Code login — no API
 <tr>
 <td valign="top">
 
-### 💬 Hands-free
-**Auto** is on as soon as Beast opens: it hears you and the interviewer, spots every question and answers it in your mode — no buttons to press.
+### 🎤 Live voice
+Press the **mic**, speak, and the words appear while you talk. It listens until you press stop, and sends only when you do.
 
 </td>
 <td valign="top">
@@ -98,7 +98,7 @@ Keys live only in `.env.local`. History stays on your machine. Nothing is upload
 | Source code | **Open (GPL-3.0)** — read every line | Closed |
 | Models | **Claude Opus** for code & debug, **Groq** for sub-second answers | Vendor's choice |
 | Your history | **On your Mac only** | Vendor's servers |
-| Solve-screen watcher, follow-ups with screenshots, shortcut tester | ✅ | Varies |
+| Live voice typing, follow-ups with screenshots, shortcut tester | ✅ | Varies |
 
 <br/>
 
@@ -120,11 +120,11 @@ Click any card to jump to its video and step-by-step guide.
 <tr>
 <td align="center"><a href="#7-debug"><img src="docs/assets/thumbs/07-debug.gif" alt="Debug" /><br/><b>7 · Debug</b></a><br/><sub>Root cause → fix → before vs after</sub></td>
 <td align="center"><a href="#8-design-mcq-any-language"><img src="docs/assets/thumbs/08-design-mcq-language.gif" alt="Design, MCQ, any language" /><br/><b>8 · Design, MCQ, any language</b></a><br/><sub>Full system design · right option · always answered in English</sub></td>
-<td align="center"><a href="#9-solve-screen"><img src="docs/assets/thumbs/09-solve-screen.gif" alt="Solve screen" /><br/><b>9 · Solve screen</b></a><br/><sub>⌘⇧O — watches and answers new questions</sub></td>
+<td align="center"><a href="#9-voice"><b>9 · 🎤 Voice</b></a><br/><sub>⌘⇧M — live words while you speak</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="#10-documents"><img src="docs/assets/thumbs/10-documents.gif" alt="Documents" /><br/><b>10 · Documents</b></a><br/><sub>Résumé, notes, PDFs, logs</sub></td>
-<td align="center"><a href="#11-listen--live-transcript"><img src="docs/assets/thumbs/11-listen.gif" alt="Listen" /><br/><b>11 · Auto: hears &amp; answers</b></a><br/><sub>Always on — you + interviewer, answered live</sub></td>
+<td align="center"><a href="#11-listen--live-transcript"><img src="docs/assets/thumbs/11-listen.gif" alt="Listen" /><br/><b>11 · Live transcript</b></a><br/><sub>You + interviewer, answer any line</sub></td>
 <td align="center"><a href="#12-shortcuts-panel"><img src="docs/assets/thumbs/12-shortcuts-stop.gif" alt="Shortcuts panel" /><br/><b>12 · Shortcuts panel</b></a><br/><sub>Test every shortcut · hide · quit</sub></td>
 </tr>
 </table>
@@ -133,16 +133,17 @@ Click any card to jump to its video and step-by-step guide.
 
 | Button | What it does | Keys |
 |:--|:--|:--:|
-| ● **Auto** | On at start: hears you **and** the interviewer, detects every question and answers it in the current mode. Click to pause / resume | ⌘⇧M |
-| **Design · Code · Concept · Debug** | How Beast should answer. **Full / ⚡ Short** appears next to Concept | — |
+| 🎤 **Mic** | Press to speak; the words appear in the box as you talk. ✓ stops, ➤ stops and sends, ✕ discards | ⌘⇧M |
+| **Design · Code · Concept · Debug** | How Beast should answer | — |
+| **Full / Short** | Answer length, in every mode (remembered per mode) | — |
+| **⚡ Fast / Opus 5.5** | Which model answers, in every mode (remembered per mode). Fast starts in about a second; Opus 5.5 is stronger and starts slower | — |
 | 💻 **Screenshot** | Captures the screen, then: **Send now · + Another screenshot · + Area · ✎ Add text**. (⌘↵ captures and sends at once) | ⌘↵ |
 | 📎 **Attach** | Images, PDFs, notes, logs, code | — |
-| 💬 **Live transcript** | Who said what, with times; auto-answers questions | — |
+| 💬 **Live transcript** | Who said what, with times; **Answer** on any line | — |
 | 🕘 **History** | Every past question and answer; **Continue** any of them | — |
 | ⌨️ **Shortcuts & controls** | Test every shortcut, hide or quit Beast | — |
 | 👁 **Hide / quit** | Hide now, hide for 1 / 5 / 15 min, or quit | ⌘\\ |
-| ✨ **Dashboard** | Settings, shortcut editor, transparency | ⌘⇧D |
-| **Solve screen** | Watches the screen and answers each new question | ⌘⇧O |
+| **Dashboard** | Settings, shortcut editor, transparency | ⌘⇧D |
 
 ---
 
@@ -158,7 +159,7 @@ Click any card to jump to its video and step-by-step guide.
 | Mode | Answer shape | Model | Typical time |
 |:--|:--|:--|:--|
 | **Concept · Full** | Definition · use case · diagram · example | Groq `gpt-oss-120b` | 1–3 s |
-| **Concept · ⚡ Short** | Just the definition, at most 3 lines | Groq, low reasoning | < 1 s |
+| **Any mode · Short** | Design: 5 bullets · Code: one function · Concept: 3 sentences · Debug: cause and changed lines | The model you chose | Shortest |
 | **Design** | Requirements · estimates (with the maths) · API · data model · architecture diagram · bottlenecks · trade-offs | Groq `gpt-oss-120b` | 3–6 s |
 | **Code** | Approach · dry run · complete runnable code · complexity | Claude Opus (your `claude` login) | 13–25 s, streams early |
 | **Debug** | Root cause · evidence · fix · before vs after · how to verify | Claude Opus (your `claude` login) | 5–30 s |
@@ -167,7 +168,7 @@ Every answer has the **same layout in its mode**: a one-line **Answer:** first, 
 
 **How to use it**
 1. Click a mode pill — **Design**, **Code**, **Concept** or **Debug**.
-2. In Concept, click the **Full / ⚡ Short** chip to switch between a full answer and a 3-line definition.
+2. In any mode, click **Full / Short** for the answer length and **⚡ Fast / Opus 5.5** for the model. Design and Concept start on Fast, Code and Debug on Opus 5.5.
 3. Type a question and press **Enter** (**Shift+Enter** = new line).
 
 <details><summary><b>Good to know</b></summary>
@@ -235,7 +236,8 @@ Every answer has the **same layout in its mode**: a one-line **Answer:** first, 
 - Keep adding as many screenshots as you need before sending (up to 10 per message): **+ Screen** in the box, or **⌘⇧↵** from any app while you scroll.
 - Clicking 💻 or pressing ⌘↵ while an answer is open also adds to the same conversation.
 - Follow-ups remember the whole thread, even when earlier answers came from a different model.
-- **🎤 in the follow-up box**: speak instead of typing — it's added to this conversation (Auto pauses meanwhile).
+- **🎤 in the follow-up box**: speak instead of typing — the words appear live and are added to this conversation.
+- Long conversations stay quick: the last messages are sent as they are, earlier ones as a short summary.
 - **Resize**: drag the bar at the bottom of the answer panel (or double-click it / press ⤢ for full height). **Move**: drag the panel's title.
 </details>
 
@@ -298,25 +300,20 @@ Follow-ups continue the same Claude session, so it remembers what it already saw
 | **Multiple choice** | The correct option first, then one line on why |
 | **Any language in, English out** | A question in Hindi (or any language) is understood and answered in English |
 
-<a id="9-solve-screen"></a>
-### 9 · Solve screen — ⌘⇧O
+<a id="9-voice"></a>
+### 9 · Voice — 🎤 or ⌘⇧M
 
-> While it's on, Beast checks the screen every few seconds. When a **new** question appears it reads the full text — examples, constraints, options — and answers in the matching mode.
-
-<!-- video:09-solve-screen -->
-<p align="center"><a href="docs/demos/09-solve-screen.mp4"><img src="docs/demos/09-solve-screen.gif" width="100%" alt="Solve screen demo" /></a></p>
-<!-- /video -->
+> Works in every mode and in the follow-up box. The mic is off until you press it.
 
 **How to use it**
-1. Press **⌘⇧O** or click **Solve screen** (next to the question bar).
-2. Scroll through an assessment as usual — each new question is answered once and lands in the **answer queue**.
-3. Press **⌘⇧O** again to stop.
+1. Press **🎤** (or **⌘⇧M**) and speak. The words appear while you talk.
+2. It keeps listening through pauses until you stop it.
+3. **➤** (or **Enter**) stops and sends · **✓** (or 🎤 again) stops so you can edit first · **✕** discards.
 
 <details><summary><b>Good to know</b></summary>
 
-- Coding → **Code**, design → **Design**, concept/MCQ → **Concept**, debugging → **Debug**.
-- The same question still on screen is never answered twice; pages with no question are ignored.
-- The small thumbnail by the button shows exactly what was read.
+- Speech is turned into text on your computer in the browser version, and by macOS speech recognition in the desktop app. If that isn't available, or it can't make out any words, the speech provider from the settings is used (slower).
+- It is tuned for speed, so a word can be misheard, more often with strong accents. The model corrects likely slips and says **“Heard as: …”**.
 </details>
 
 <a id="10-documents"></a>
@@ -334,30 +331,24 @@ Follow-ups continue the same Claude session, so it remembers what it already saw
 3. Ask your question and press **Enter**.
 
 <a id="11-listen--live-transcript"></a>
-### 11 · Auto — hears you and the interviewer, answers every question
+### 11 · Live transcript — you and the interviewer
 
-> One switch, **on as soon as Beast opens**. It hears the meeting (Zoom, Meet, Teams — any app) and your microphone, detects each question, and answers it in the current mode — the answers build up as a chat thread.
+> Shows who said what in the meeting. Nothing is answered by itself: press **Answer** on the line you want.
 
 <!-- video:11-listen -->
 <p align="center"><a href="docs/demos/11-listen.mp4"><img src="docs/demos/11-listen.gif" width="100%" alt="Listen demo" /></a></p>
 <!-- /video -->
 
 **How to use it**
-1. Nothing to press: the **● Auto** pill at the top left is green and a status line shows what was last heard.
-2. When a question is heard, the answer opens on its own and joins the conversation thread (earlier Q&As stay above) — Concept and Design answer in a second or two; **Code and Debug always use Claude Opus 5.5 at high effort** (text starts streaming after ~6–12 s and keeps arriving — scroll up any time, it won't pull you back).
-3. Click **💬 Live transcript** to see who said what — **You** in blue, **Interviewer** in amber — with times.
-   - **Auto: Interviewer / You** — choose whose questions are answered automatically.
-   - Every line has an **Answer** button to answer it on demand.
-4. Click **● Auto** (or press ⌘⇧M / ⌘⇧A) to pause; again to resume.
+1. Click **💬 Live transcript** and start it — **You** in blue, **Interviewer** in amber, with times.
+2. Press **Answer** on a line to answer it in the current mode.
 
 <details><summary><b>Good to know</b></summary>
 
-- Small talk and noise (“thank you”, “yes yes”) are ignored; only questions and tasks are answered.
 - Misheard technical words are fixed before answering — the answer starts with **“Heard as: …”** when a word was corrected (e.g. “boon filter” → Bloom filter). If a line can't be understood at all you get **“🎧 Couldn't make out the question — heard: “…”. Please repeat it.”** instead of a wrong answer.
-- Stress-tested with 55 questions from 28 voices (US/UK/AU/IE/IN accents, non-English voices reading English, robotic voices, 130–220 wpm) played through a laptop speaker: ~47–50 answered, natural voices 27/31, 0 of 15 statements answered by mistake. After tuning for robotic / whispering voices (speech = voice model **or** clearly louder than the room) and fast accents (Whisper large-v3, interview-jargon lines count as questions): **54 answered** in the mixed run (natural 28/29, robotic 8/12, was 4/10), and **43/55** with *only* robotic / whispering / accented voices at 185–225 wpm — still 0 statements answered (`scripts/demo/auto-stress-test.mjs [gap] [hard]`).
-- Several questions in one breath become separate jobs in the **answer queue** (waiting → answering → answered), answered one at a time in the mode each was asked in. A new question never cuts off the answer that is streaming.
+- Several questions become separate jobs in the **answer queue** (waiting → answering → answered), answered one at a time in the mode each was asked in. A new question never cuts off the answer that is streaming.
 - The desktop app captures system audio directly — no BlackHole, no tab sharing.
-- *About this recording:* it uses the browser version, so the questions are played from the laptop speaker into its own mic. That loop is much quieter than a real voice, so a question played this way is sometimes missed in the browser. The desktop app reads the meeting's audio directly.
+- *The recording above is from an older version with automatic answers.*
 </details>
 
 <a id="12-shortcuts-panel"></a>
@@ -407,7 +398,7 @@ claude -p "say hi"            # prints a reply? good. If not, run `claude` and l
 ```
 
 **5. Allow two permissions** when macOS asks (or in *System Settings → Privacy & Security*):
-- **Screen & System Audio Recording** → **Beast** (screenshots, Solve screen, Listen)
+- **Screen & System Audio Recording** → **Beast** (screenshots, live transcript)
 - **Microphone** → **Beast** (voice questions, your side of the transcript)
 
 Then restart Beast once: `osascript -e 'quit app "Beast"'; open -a Beast`
@@ -435,8 +426,7 @@ All of these work from **any app** in the desktop version. Change them in Dashbo
 | <kbd>⌘</kbd> <kbd>↵</kbd> | Screenshot the whole screen and send it now (with anything typed) |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>S</kbd> | Area screenshot — drag to pick; waits in the tray until Enter |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>↵</kbd> | Add the whole screen to the open conversation **without sending** — press once per page, then Send them together |
-| <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>O</kbd> | Solve screen on / off |
-| <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>M</kbd> | Auto on / off (pause / resume automatic answers) |
+| <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>M</kbd> | Mic on / off |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>A</kbd> | Same as ⌘⇧M |
 | <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>I</kbd> | Bring Beast forward with the cursor in the question bar |
 | <kbd>⌥</kbd> <kbd>/</kbd> | **Quick hide** — Beast disappears instantly; press again to bring it back |
@@ -472,14 +462,14 @@ flowchart LR
     subgraph IN[" You ask "]
       T[⌨️ Typed]
       S[💻 Screenshot<br/>⌘↵ / ⌘⇧S]
-      V[● Auto: you + interviewer]
+      V[🎤 Voice, live words]
       F[📎 Files]
     end
     S --> VIS[Groq vision<br/>reads the screen ~1s]
-    V --> STT[Speech-to-text<br/>+ question detection]
+    V --> STT[Speech-to-text<br/>on this computer]
     T --> R{Mode}
     VIS --> R
-    STT --> Q[Answer queue] --> R
+    STT --> R
     F --> R
     R -- Concept · Design --> G[Groq gpt-oss-120b<br/>1–6 s]
     R -- Code · Debug --> C[Claude Opus<br/>via your claude CLI]
@@ -516,7 +506,7 @@ More detail: [features guide](docs/features.md) · [model routing](docs/model-ro
 |:--|:--|
 | “Screen Recording is off for Beast” | System Settings → Privacy & Security → Screen & System Audio Recording → turn on **Beast**, then quit and reopen it |
 | Beast doesn't show over a full-screen app | Press ⌘\\ twice; check *Always on top* in Dashboard → Settings |
-| Auto hears nothing | Check the Microphone and Screen & System Audio Recording permissions, then ⌘⇧M off and on |
+| The mic hears nothing | Allow **Beast** in System Settings → Privacy & Security → Microphone and Speech Recognition, then press 🎤 again |
 | Code / Debug answers fail | Run `claude -p "hi"` — if it asks you to log in, run `claude` and log in |
 | Concept / Design answers fail | Check `VITE_GROQ_API_KEY` in `.env.local`, then rebuild |
 
@@ -557,7 +547,7 @@ History, transcripts and conversations live in a local SQLite database on your M
 ## 🗺 Roadmap
 
 - [x] Screenshot → answer in ~2–3 s, in every mode
-- [x] One Auto switch: hears you + interviewer, answers every question as a chat thread
+- [x] Live voice typing in every mode
 - [x] Follow-ups with screenshots and files, History → Continue
 - [x] Shortcuts panel with live ✓ tester
 - [ ] Signed `.dmg` in GitHub Releases

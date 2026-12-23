@@ -5,20 +5,19 @@ import { Screenshot } from "./components/completion/Screenshot";
 import { Files } from "./components/completion/Files";
 import { useApp, useCompletion } from "@/hooks";
 import { useApp as useAppContext } from "@/contexts";
-import { CaptionsIcon, HistoryIcon, KeyboardIcon, SparklesIcon } from "lucide-react";
+import { CaptionsIcon, HistoryIcon, KeyboardIcon } from "lucide-react";
 import { ShortcutsPanel } from "./components/help/ShortcutsPanel";
 import { HideButton, HidePanel } from "./components/HideMenu";
-import { AutoButton, AutoStatus, useAutoListen } from "./components/AutoListen";
+import { MicButton, VoiceBar } from "./components/VoiceInput";
+import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useLiveTranscript } from "@/hooks/useLiveTranscript";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
 import { HistoryPanel } from "./components/history/HistoryPanel";
-import { SolveScreen } from "./components/SolveScreen";
 import { AnswerQueue } from "./components/transcript/AnswerQueue";
 import { AttachmentTray } from "./components/completion/AttachmentTray";
 import { useEffect, useRef, useState } from "react";
 import { useAnswerQueue } from "@/hooks/useAnswerQueue";
 import { LiveTranscript } from "./components/transcript/LiveTranscript";
-import { invoke } from "@tauri-apps/api/core";
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "@/layouts";
 import { getPlatform } from "@/lib";
@@ -48,35 +47,49 @@ const App = () => {
     currentMode,
     applyMode,
   });
-  // The single Auto switch: always-on listening (you + interviewer) that answers
-  // every detected question in the current mode, with the fast model.
-  const live = useLiveTranscript({
-    onQuestion: (q, entryId, mode) =>
-      queue.enqueue(q, { mode: (mode as typeof currentMode) || modeRef.current, source: "auto", entryId, fast: true }),
-    getMode: () => modeRef.current,
+  // Meeting transcript: runs only while its panel's buttons are on, and answers
+  // a line only when its Answer button is pressed.
+  const live = useLiveTranscript({ getMode: () => modeRef.current });
+
+  // Voice input: press the mic, speak, see the words in the box, then send.
+  const [followUp, setFollowUp] = useState("");
+  const voice = useVoiceInput({
+    onText: (text, target) => (target === "followup" ? setFollowUp(text) : completion.setInput(text)),
   });
-  const auto = useAutoListen(live);
+  const completionRef = useRef(completion);
+  completionRef.current = completion;
+  const answerOpen = completion.isPopoverOpen && !historyOpen;
+  const toggleVoice = (target: "main" | "followup" = answerOpen ? "followup" : "main") => {
+    if (voice.state === "listening") void voice.stop();
+    else if (!voice.active) void voice.start(target, target === "followup" ? followUp : completion.input);
+  };
+  const sendVoice = async () => {
+    if (completionRef.current.isLoading) return; // wait for the current answer
+    const target = voice.target;
+    const text = await voice.stop();
+    if (!text?.trim() || completionRef.current.isLoading) return;
+    if (target === "followup") setFollowUp("");
+    void completionRef.current.submit(text, { fast: true }); // marked as spoken: slips get corrected
+  };
+  // Another conversation was opened, or the answer was closed: don't write into it.
+  const conversationId = completion.currentConversationId;
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  const spokenIn = useRef(conversationId);
+  useEffect(() => {
+    const changed = spokenIn.current && spokenIn.current !== conversationId;
+    spokenIn.current = conversationId;
+    if (changed && voiceRef.current.active && voiceRef.current.target === "followup") voiceRef.current.cancel();
+  }, [conversationId]);
+
   const shortcuts = useGlobalShortcuts();
-  const toggleAutoRef = useRef(auto.toggle);
-  toggleAutoRef.current = auto.toggle;
+  const toggleVoiceRef = useRef(toggleVoice);
+  toggleVoiceRef.current = toggleVoice;
   useEffect(() => {
-    // ⌘⇧M (was Listen) and ⌘⇧A (was Mic) both pause / resume Auto now.
-    shortcuts.registerSystemAudioCallback(() => void toggleAutoRef.current());
-    shortcuts.registerAudioCallback(() => void toggleAutoRef.current());
+    // ⌘⇧M and ⌘⇧A both start / stop the mic.
+    shortcuts.registerSystemAudioCallback(() => toggleVoiceRef.current());
+    shortcuts.registerAudioCallback(() => toggleVoiceRef.current());
   }, [shortcuts.registerSystemAudioCallback, shortcuts.registerAudioCallback]);
-  const autoWasOn = useRef(false);
-  useEffect(() => {
-    if (completion.enableVAD) {
-      autoWasOn.current = auto.on;
-      if (auto.on) void auto.stop();
-    } else if (autoWasOn.current) {
-      autoWasOn.current = false;
-      void auto.start();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [completion.enableVAD]);
-  const waitingJobs = queue.jobs.filter((j) => j.status === "waiting").length;
-  const answeringJob = queue.jobs.some((j) => j.status === "answering");
 
   // Test hook (?simtest=1 only): expose the queue to the test runner.
   if (typeof window !== "undefined" && ((window as any).__PLUELY_WEBTEST__ || window.location.search.includes("simtest"))) {
@@ -91,20 +104,13 @@ const App = () => {
       isPopoverOpen: completion.isPopoverOpen,
       history: completion.conversationHistory.length,
     };
+    (window as any).__voice = { state: voice.state, target: voice.target, text: voice.text, error: voice.error, input: completion.input, followUp };
     (window as any).__auto = {
-      on: auto.on,
+      on: false,
       entries: live.entries.map((e) => ({ speaker: e.speaker, text: e.text, isQuestion: e.isQuestion, status: e.status })),
       jobs: queue.jobs.map((j) => ({ text: j.text, status: j.status, source: j.source })),
     };
   }
-
-  const openDashboard = async () => {
-    try {
-      await invoke("open_dashboard");
-    } catch (error) {
-      console.error("Failed to open dashboard:", error);
-    }
-  };
 
   return (
     <ErrorBoundary
@@ -140,8 +146,6 @@ const App = () => {
         >
           {/* Header row — fixed height, never grows with the input */}
           <div className="flex flex-row items-center gap-0.5 w-full min-w-0 pr-1.5 [&_button.size-9]:size-7 [&>*]:shrink-0">
-            <AutoButton t={live} on={auto.on} onToggle={() => void auto.toggle()} />
-
             {(
               <>
                 <ModeSelector />
@@ -176,14 +180,6 @@ const App = () => {
                 </Button>
                 <div className="flex-1" />
                 <HideButton open={hideOpen} onToggle={() => setHideOpen((o) => !o)} />
-                <Button
-                  size={"icon"}
-                  className="cursor-pointer"
-                  title="Open Dev Space"
-                  onClick={openDashboard}
-                >
-                  <SparklesIcon className="h-4 w-4" />
-                </Button>
               </>
             )}
 
@@ -193,8 +189,8 @@ const App = () => {
 
           {hideOpen && <HidePanel onClose={() => setHideOpen(false)} />}
 
-          {/* Auto is on: one quiet status line (who is speaking / last line heard). */}
-          {auto.on && <AutoStatus t={live} waiting={waitingJobs} answering={answeringJob} />}
+          {/* The mic is on: what is being heard, live. */}
+          <VoiceBar voice={voice} canSend={!completion.isLoading} onStop={() => void voice.stop()} onSend={() => void sendVoice()} />
 
           {/* Live transcript — above the question bar so answers (which open below it) never cover it */}
           {transcriptOpen && (
@@ -239,20 +235,20 @@ const App = () => {
           {/* Input row — below the divider, expands downward as you type */}
           {(
             <div className="w-full border-t border-input/30 pt-1.5 flex items-center gap-2">
-              {/* Solve screen: reads the screen and answers new questions (not in Debug). */}
-              {currentMode !== "debug" && (
-                <SolveScreen
-                  onQuestion={(q, mode) => queue.enqueue(q, { mode, source: "auto" })}
-                />
-              )}
               <div className="flex-1 min-w-0">
               <Input
                 {...completion}
                 // Hide the answer overlay while History is open so it doesn't cover it.
                 isPopoverOpen={completion.isPopoverOpen && !historyOpen}
                 isHidden={isHidden}
+                voice={voice}
+                followUp={followUp}
+                setFollowUp={setFollowUp}
+                onVoiceToggle={() => toggleVoice("followup")}
+                onVoiceSend={() => void sendVoice()}
               />
               </div>
+              <MicButton id="voice-button" voice={voice} onToggle={() => toggleVoice()} />
             </div>
           )}
 
@@ -271,7 +267,7 @@ const App = () => {
                 // 📸: add the current screen to it (waits as a chip until Send).
                 if (action === "screen") setTimeout(() => void completion.captureFullScreen(), 250);
                 // 🎤: start a voice follow-up in it.
-                if (action === "voice") completion.setEnableVAD(true);
+                if (action === "voice") void voice.start("followup");
               }}
             />
           )}

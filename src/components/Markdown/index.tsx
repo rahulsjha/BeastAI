@@ -1,117 +1,77 @@
-import React, { useEffect, useState } from "react";
+import React, { memo } from "react";
 import { Streamdown, defaultRehypePlugins } from "streamdown";
 import "katex/dist/katex.min.css";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { fixMermaidBlocks } from "@/lib/markdown/mermaid-sanitize";
 import { fixInlineMath } from "@/lib/markdown/inline-math";
-import { repairMermaidBlocks } from "@/lib/markdown/mermaid-repair";
+import { Diagram } from "./Diagram";
 
 interface MarkdownRendererProps {
   children: string;
+  /** The text is still arriving (an unfinished diagram waits instead of failing). */
   isStreaming?: boolean;
 }
 
-export function Markdown({
-  children,
-  isStreaming = false,
-}: MarkdownRendererProps) {
-  const prepared = fixInlineMath(children ?? "");
+// Fixed objects: a new one on every update would make every block redraw.
+const THEMES: ["github-light", "github-dark"] = ["github-light", "github-dark"];
+const CONTROLS = { table: true, code: true, mermaid: false };
 
-  // Diagrams: show the quick sanitized version right away, then — once the
-  // text stops changing — swap in a version verified by Mermaid's parser
-  // (original → sanitized → up to 2 model repairs).
-  const [repaired, setRepaired] = useState<{ src: string; out: string } | null>(null);
-  useEffect(() => {
-    if (!prepared.includes("```mermaid")) return;
-    let cancelled = false;
-    const t = setTimeout(() => {
-      repairMermaidBlocks(prepared).then((out) => {
-        if (!cancelled) setRepaired({ src: prepared, out });
-      });
-    }, 600);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [prepared]);
-  const content =
-    repaired?.src === prepared ? repaired.out : fixMermaidBlocks(prepared);
+type Part = { text: string } | { diagram: string; complete: boolean };
 
-  return (
-    <Streamdown
-      isAnimating={isStreaming}
-      shikiTheme={["github-light", "github-dark"]}
-      components={COMPONENTS as any}
-      rehypePlugins={REHYPE_PLUGINS as any}
-      mermaid={{ config: mermaidConfig() }}
-      controls={{
-        table: true,
-        code: true,
-        mermaid: {
-          download: true,
-          copy: true,
-          fullscreen: false,
-          panZoom: false,
-        },
-      }}
-    >
-      {content}
-    </Streamdown>
+/** Splits an answer into text and diagrams. The last diagram may still be arriving. */
+function splitDiagrams(markdown: string): Part[] {
+  const parts: Part[] = [];
+  let at = 0;
+  for (const m of markdown.matchAll(/^[ \t]*```mermaid[ \t]*\n([\s\S]*?)(?:^[ \t]*```[ \t]*$|(?![\s\S]))/gm)) {
+    parts.push({ text: markdown.slice(at, m.index) });
+    parts.push({ diagram: m[1].trim(), complete: /\n[ \t]*```[ \t]*$/.test(m[0]) });
+    at = m.index + m[0].length;
+  }
+  parts.push({ text: markdown.slice(at) });
+  return parts;
+}
+
+// Memoized: earlier answers aren't redrawn while a new one streams in.
+export const Markdown = memo(function Markdown({ children, isStreaming = false }: MarkdownRendererProps) {
+  return splitDiagrams(fixInlineMath(children ?? "")).map((part, i) =>
+    "diagram" in part ? (
+      <Diagram key={i} code={part.diagram} complete={part.complete || !isStreaming} />
+    ) : part.text.trim() ? (
+      <Streamdown
+        key={i}
+        shikiTheme={THEMES}
+        components={COMPONENTS as any}
+        rehypePlugins={REHYPE_PLUGINS as any}
+        controls={CONTROLS}
+      >
+        {part.text}
+      </Streamdown>
+    ) : null
   );
-}
-
-// Diagram look: high-contrast connection lines, readable labels, more spacing.
-// Chosen per theme so lines stay clearly visible on dark and light panels.
-function mermaidConfig() {
-  const dark =
-    typeof document !== "undefined" &&
-    (document.documentElement.classList.contains("dark") ||
-      window.matchMedia?.("(prefers-color-scheme: dark)").matches);
-  const c = dark
-    ? { bg: "#1c1f26", node: "#262b36", border: "#a5b4fc", text: "#f3f4f6", line: "#e5e7eb", label: "#111318", note: "#3b3420" }
-    : { bg: "#ffffff", node: "#eef2ff", border: "#4f46e5", text: "#111827", line: "#1f2937", label: "#ffffff", note: "#fff7d6" };
-  return {
-    startOnLoad: false,
-    theme: "base",
-    themeVariables: {
-      background: c.bg,
-      primaryColor: c.node,
-      primaryTextColor: c.text,
-      primaryBorderColor: c.border,
-      secondaryColor: c.node,
-      tertiaryColor: c.node,
-      lineColor: c.line,
-      textColor: c.text,
-      edgeLabelBackground: c.label,
-      clusterBkg: c.bg,
-      clusterBorder: c.border,
-      // sequence diagrams
-      actorBkg: c.node,
-      actorBorder: c.border,
-      actorTextColor: c.text,
-      actorLineColor: c.line,
-      signalColor: c.line,
-      signalTextColor: c.text,
-      labelBoxBkgColor: c.node,
-      labelBoxBorderColor: c.border,
-      noteBkgColor: c.note,
-      noteTextColor: c.text,
-      noteBorderColor: c.border,
-      fontSize: "14px",
-    },
-    flowchart: { curve: "basis", nodeSpacing: 45, rankSpacing: 60, padding: 12, htmlLabels: true },
-    sequence: { mirrorActors: false, messageMargin: 40, boxMargin: 8 },
-  } as any;
-}
+});
 
 // Streamdown's default order is raw → sanitize → katex → harden, and harden
 // strips KaTeX's class names, so math showed three times ("≈4\\approx 4≈4").
 // Run KaTeX last so its markup and classes survive.
+// Streamdown redraws a block only when its position in the text changed, but newer
+// versions of harden drop the positions, which froze streamed text after a few
+// words. Give every element one that grows with its content. (Code on more than one
+// line is what it treats as a block or diagram, hence line 2 inside <pre>.)
+function markChanges() {
+  const mark = (node: any, parent?: any): number => {
+    let size = 1 + (typeof node.value === "string" ? node.value.length : 0);
+    for (const child of node.children ?? []) size += mark(child, node);
+    if (node.type === "element") node.position = { start: { line: 1, column: 1 }, end: { line: parent?.tagName === "pre" ? 2 : 1, column: size } };
+    return size;
+  };
+  return (tree: any) => void mark(tree);
+}
+
 const REHYPE_PLUGINS = [
   defaultRehypePlugins.raw,
   defaultRehypePlugins.sanitize,
   defaultRehypePlugins.harden,
   defaultRehypePlugins.katex,
+  markChanges,
 ];
 
 const COMPONENTS = {

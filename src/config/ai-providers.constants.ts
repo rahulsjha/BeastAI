@@ -45,6 +45,17 @@ export const AI_PROVIDERS = [
     streaming: true,
   },
   {
+    // The same model on Cloudflare Workers AI: used when there is no Groq key (first words in under 1s).
+    // The account id is in the URL (an identifier, not a secret) so the parser doesn't encode it.
+    id: "cloudflare-fast",
+    curl: `curl https://api.cloudflare.com/client/v4/accounts/d27053e91cdcc6f2e55d2157e09cf132/ai/v1/chat/completions \\
+  -H "Content-Type: application/json" \\
+  -H "Authorization: Bearer {{API_KEY}}" \\
+  -d '{"model":"{{MODEL}}","reasoning_effort":"low","max_tokens":4096,"messages":[{"role":"system","content":"{{SYSTEM_PROMPT}}"},{"role":"user","content":[{"type":"text","text":"{{TEXT}}"}]}]}'`,
+    responseContentPath: "choices[0].message.content",
+    streaming: true,
+  },
+  {
     id: "openai",
     curl: `curl https://api.openai.com/v1/chat/completions \\
   -H "Content-Type: application/json" \\

@@ -42,7 +42,7 @@ interface Conversation {
 }
 
 /**
- * History: every past conversation (typed, voice, screenshot, Auto), newest first.
+ * History: every past conversation (typed, voice, screenshot), newest first.
  * Open one to read all its questions and answers; Continue / 📸 / 🎤 reopen it to
  * add more; 🗑 deletes it (asks first). Plus saved Live-transcript sessions.
  */
@@ -222,7 +222,7 @@ export function HistoryPanel({
       {tab === "sessions" ? (
         <TranscriptHistory onBack={() => setTab("qa")} currentId="" />
       ) : (
-        <div className="max-h-[60vh] overflow-auto scroll-smooth overscroll-contain px-3 py-2">
+        <div className="max-h-[60vh] overflow-auto overscroll-contain px-3 py-2">
           {groups.length === 0 && (
             <p className="py-4 text-center text-[11px] text-muted-foreground">
               {items.length ? "No matches." : "Your conversations will appear here."}
@@ -326,7 +326,7 @@ export function HistoryPanel({
                         </div>
                       )}
                       {isOpen && (
-                        <div className="answer-content mb-2 ml-5 max-h-96 space-y-2 overflow-auto scroll-smooth overscroll-contain rounded-md border border-input/40 bg-background/40 p-2">
+                        <div className="answer-content mb-2 ml-5 max-h-96 space-y-2 overflow-auto overscroll-contain rounded-md border border-input/40 bg-background/40 p-2">
                           {c.items.map((i, n) => (
                             <div key={i.id} className={n ? "border-t border-input/30 pt-2" : ""}>
                               <div className="mb-1 flex items-start justify-between gap-2">
