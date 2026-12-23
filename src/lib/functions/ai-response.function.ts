@@ -11,6 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import curl2Json from "@bany/curl-to-json";
 import { shouldUsePluelyAPI } from "./pluely.api";
+import { conversationContext } from "@/lib/conversation-context";
 import { CHUNK_POLL_INTERVAL_MS } from "../chat-constants";
 import { getResponseSettings, RESPONSE_LENGTHS, LANGUAGES } from "@/lib";
 import { MARKDOWN_FORMATTING_INSTRUCTIONS } from "@/config/constants";
@@ -176,28 +177,32 @@ async function* fetchPluelyAIResponse(params: {
 // (Claude Code) using the user's own subscription login — no API key.
 export const CLAUDE_CLI_PROVIDER_ID = "claude-cli";
 
-// Per-conversation Claude CLI session. Reset whenever a fresh conversation
-// starts (empty history) so context does not leak between chats.
-let claudeCliSessionId: string | null = null;
-let claudeCliTurns = 0;
-// How many history messages the CLI session has already seen (turns answered by
-// Groq — screenshots, Concept — are not in the session and get replayed).
-let claudeCliSeen = 0;
-// Answers still running in the current session. A question asked meanwhile is a
-// "btw" side question: it runs in a fork of the session (same context) so it
-// never collides with the busy one ("Session ID … is already in use").
-let claudeCliInFlight = 0;
-// The session exists as soon as its first call was launched — even if that
-// answer was cancelled before finishing. Later calls must resume it, never
-// re-create it with the same id (that also fails with "already in use").
-let claudeCliOpened = false;
-
-export function resetClaudeCliSession(): void {
-  claudeCliSessionId = null;
-  claudeCliOpened = false;
-  claudeCliTurns = 0;
-  claudeCliSeen = 0;
+// One Claude CLI session per conversation, so reopening an older chat never
+// answers with another chat's context.
+interface CliSession {
+  id: string;
+  // The session exists as soon as its first call was launched, even if that answer
+  // was cancelled. Later calls must resume it, never re-create it with the same id.
+  opened: boolean;
+  // How many history messages the session already holds (turns answered by Groq
+  // are not in it and get sent along with the next question).
+  seen: number;
+  // Answers still running. A question asked meanwhile runs in a fork of the
+  // session so it never collides with the busy one ("Session ID … already in use").
+  inFlight: number;
+  // Instructions the session holds. They change with the mode and Full / Short.
+  system?: string;
 }
+const cliSessions = new Map<string, CliSession>();
+const MAX_CLI_SESSIONS = 40;
+
+const newId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `pluely-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+/** Browser test version only: lets test scripts check what was sent. */
+const recordContext = (data: Record<string, unknown>) => {
+  if ((window as any).__PLUELY_WEBTEST__) ((window as any).__contextLog ||= []).push(data);
+};
 
 // Claude CLI streaming function. The CLI returns the whole answer at once
 // (typically 5-8s on haiku), so we yield it as a single chunk.
@@ -205,6 +210,7 @@ async function* fetchClaudeCliResponse(params: {
   systemPrompt?: string;
   userMessage: string;
   history?: Message[];
+  conversationId?: string;
   model?: string;
   signal?: AbortSignal;
   imagesBase64?: string[];
@@ -213,6 +219,7 @@ async function* fetchClaudeCliResponse(params: {
     systemPrompt,
     userMessage,
     history = [],
+    conversationId,
     model,
     signal,
     imagesBase64 = [],
@@ -220,40 +227,44 @@ async function* fetchClaudeCliResponse(params: {
 
   if (signal?.aborted) return;
 
-  // Start a new session on the first turn of a conversation.
-  const freshConversation = history.length === 0;
-  if (freshConversation || !claudeCliSessionId) {
-    claudeCliSessionId =
-      globalThis.crypto?.randomUUID?.() ??
-      `pluely-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    claudeCliTurns = 0;
-    claudeCliSeen = 0;
-    claudeCliOpened = false;
+  // Calls without a conversation (e.g. writing a summary) get a one-off session.
+  let session = conversationId ? cliSessions.get(conversationId) : undefined;
+  if (!session || history.length === 0) {
+    session = { id: newId(), opened: false, seen: 0, inFlight: 0 };
+    if (conversationId) {
+      cliSessions.delete(conversationId);
+      cliSessions.set(conversationId, session);
+      if (cliSessions.size > MAX_CLI_SESSIONS) cliSessions.delete(cliSessions.keys().next().value!);
+    }
   }
+  const current = session;
 
-  const newId = () =>
-    globalThis.crypto?.randomUUID?.() ?? `pluely-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const busy = claudeCliInFlight > 0;
   // Busy and the session already has turns → fork it (full context, new id).
-  // Busy on its very first answer → a separate fresh session with the history replayed.
-  const side = busy;
-  const fork = side && claudeCliOpened;
-  const sessionId = side && !fork ? newId() : claudeCliSessionId;
-  const resume = side ? fork : claudeCliOpened;
-  if (!side) claudeCliOpened = true;
-  const missed = side && !fork ? history : history.slice(claudeCliSeen);
-  const catchUp = missed.length
+  const side = current.inFlight > 0;
+  const fork = side && current.opened;
+  const sessionId = side && !fork ? newId() : current.id;
+  const resume = side ? fork : current.opened;
+  if (!side) current.opened = true;
+  // A resumed session already holds its turns: send only what it missed. A new
+  // one gets the whole conversation (older turns as a summary).
+  const seen = resume ? current.seen : 0;
+  const context = conversationContext(history.slice(seen), seen === 0 ? conversationId : undefined);
+  const catchUp = context.length
     ? "Earlier in this conversation:\n\n" +
-      missed
-        .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${String(m.content).slice(0, 6000)}`)
-        .join("\n\n") +
+      context.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`).join("\n\n") +
       "\n\nNow the user asks:\n"
     : "";
+  recordContext({ via: "claude", conversationId, sessionId, resume, catchUp, userMessage });
   // Include the system prompt only when opening the session; on resume the
   // session already holds it, which keeps each follow-up small and fast.
-  const prompt = resume
-    ? catchUp + userMessage
-    : [systemPrompt?.trim(), catchUp + userMessage].filter(Boolean).join("\n\n");
+  const system = systemPrompt?.trim() ?? "";
+  const prompt =
+    resume && current.system === system
+      ? catchUp + userMessage
+      : [resume ? "From now on follow these instructions instead of the earlier ones:" : "", system, catchUp + userMessage]
+          .filter(Boolean)
+          .join("\n\n");
+  if (!side) current.system = system;
 
   // Stream the answer: text pieces arrive as they're generated.
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -267,12 +278,12 @@ async function* fetchClaudeCliResponse(params: {
   };
   // Busy from launch until the CLI process itself ends — even when the UI has
   // stopped reading (cancelled / replaced by a newer question).
-  claudeCliInFlight += 1;
+  current.inFlight += 1;
   let released = false;
   const finish = (err?: string | null) => {
     if (!released) {
       released = true;
-      claudeCliInFlight = Math.max(0, claudeCliInFlight - 1);
+      current.inFlight = Math.max(0, current.inFlight - 1);
     }
     finished = true;
     failure = err ?? null;
@@ -357,13 +368,17 @@ async function* fetchClaudeCliResponse(params: {
       wake = null;
     }
     if (failure && !gotText) {
-      if (!side && /no conversation found|session.*not found/i.test(failure)) claudeCliOpened = false;
+      // The saved session is gone: ask again in a new one with the full context.
+      if (resume && conversationId && /no conversation found|session.*not found/i.test(failure)) {
+        cliSessions.delete(conversationId);
+        yield* fetchClaudeCliResponse(params);
+        return;
+      }
       yield `Claude CLI error: ${failure}`;
     } else if (!side) {
       // Side answers live in their fork; the main session catches up on them
       // later (they're replayed from the conversation history).
-      claudeCliTurns += 1;
-      claudeCliSeen = history.length + 2;
+      current.seen = history.length + 2;
     }
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -385,6 +400,10 @@ export async function* fetchAIResponse(params: {
   userMessage: string;
   imagesBase64?: string[];
   signal?: AbortSignal;
+  /** The conversation this question belongs to (its session and summary). */
+  conversationId?: string;
+  /** Use the system prompt as is, without the answer style and formatting rules. */
+  plainPrompt?: boolean;
 }): AsyncIterable<string> {
   try {
     const {
@@ -402,7 +421,7 @@ export async function* fetchAIResponse(params: {
       return;
     }
 
-    const enhancedSystemPrompt = buildEnhancedSystemPrompt(systemPrompt);
+    const enhancedSystemPrompt = params.plainPrompt ? systemPrompt || "" : buildEnhancedSystemPrompt(systemPrompt);
 
     // Screenshots / images, fast path (~2–3s instead of 6–20s via the Claude CLI):
     //   1) Qwen vision on Groq reads the screen (~1s): question, options, code, errors.
@@ -420,6 +439,7 @@ export async function* fetchAIResponse(params: {
             ? `Transcribe each of the ${imagesBase64.length} screenshots, under "Screenshot 1:", "Screenshot 2:" …`
             : "Transcribe the screenshot.",
         history: [],
+        conversationId: undefined,
         provider: visionProvider as any,
         selectedProvider: FAST_VISION_PROVIDER as any,
         noFastVision: true,
@@ -451,6 +471,7 @@ export async function* fetchAIResponse(params: {
         systemPrompt: enhancedSystemPrompt,
         userMessage,
         history,
+        conversationId: params.conversationId,
         model: selectedProvider.variables?.model || selectedProvider.variables?.MODEL,
         signal: ctrl.signal,
         imagesBase64,
@@ -545,6 +566,7 @@ export async function* fetchAIResponse(params: {
         systemPrompt: enhancedSystemPrompt,
         userMessage,
         history,
+        conversationId: params.conversationId,
         model: selectedProvider.variables?.model || selectedProvider.variables?.MODEL,
         signal,
         imagesBase64,
@@ -563,7 +585,8 @@ export async function* fetchAIResponse(params: {
       yield* fetchClaudeCliResponse({
         systemPrompt: enhancedSystemPrompt,
         userMessage,
-        history: [],
+        history,
+        conversationId: params.conversationId,
         model: "sonnet",
         signal,
         imagesBase64,
@@ -578,7 +601,7 @@ export async function* fetchAIResponse(params: {
         systemPrompt: enhancedSystemPrompt,
         userMessage,
         imagesBase64,
-        history,
+        history: conversationContext(history, params.conversationId),
         signal,
       });
       return;
@@ -632,10 +655,12 @@ export async function* fetchAIResponse(params: {
       ["messages", "contents", "conversation", "history"].includes(key)
     );
 
+    const context = conversationContext(history, params.conversationId);
+    recordContext({ via: provider.id, conversationId: params.conversationId, context, userMessage });
     if (messagesKey && Array.isArray(bodyObj[messagesKey])) {
       const finalMessages = buildDynamicMessages(
         bodyObj[messagesKey],
-        history,
+        context,
         userMessage,
         imagesBase64
       );

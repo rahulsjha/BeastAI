@@ -14,7 +14,6 @@ if ((window as any).__PLUELY_WEBTEST__) {
   // Shortcuts (the desktop app registers these globally):
   //   ⌘⇧S / Ctrl+Shift+S → screenshot (drag to select)
   //   ⌘↵ / Ctrl+Enter   → screenshot, then send it and show the answer
-  //   ⌘⇧O / Ctrl+Shift+O → start/stop Solve screen monitoring
   window.addEventListener("keydown", (e) => {
     // ⌥/ → quick hide (desktop: hides/shows the window; here it just ticks the panel)
     if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "Slash") {
@@ -53,9 +52,6 @@ if ((window as any).__PLUELY_WEBTEST__) {
     if (k === "s") {
       e.preventDefault();
       emit("trigger-screenshot", {});
-    } else if (k === "o") {
-      e.preventDefault();
-      emit("custom-shortcut-triggered", { action: "solve_screen" });
     } else if (k === "a") {
       e.preventDefault();
       emit("start-audio-recording", {}); // ⌘⇧A mic

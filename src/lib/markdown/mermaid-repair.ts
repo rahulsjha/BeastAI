@@ -11,7 +11,7 @@ const MAX_AI_TRIES = 2;
 const cache = new Map<string, Promise<string>>();
 
 let mermaidPromise: Promise<any> | null = null;
-const loadMermaid = () =>
+export const loadMermaid = () =>
   (mermaidPromise ??= import("mermaid").then((m) => {
     m.default.initialize({ startOnLoad: false });
     return m.default;
@@ -81,17 +81,6 @@ export function repairMermaid(code: string): Promise<string> {
   const key = code.trim();
   if (!cache.has(key)) cache.set(key, repairOne(key));
   return cache.get(key)!;
-}
-
-const BLOCK = /```mermaid\n([\s\S]*?)```/g;
-
-/** Returns the markdown with every complete mermaid block replaced by a version that parses. */
-export async function repairMermaidBlocks(markdown: string): Promise<string> {
-  const blocks = [...markdown.matchAll(BLOCK)];
-  if (!blocks.length) return markdown;
-  const fixed = await Promise.all(blocks.map((m) => repairMermaid(m[1])));
-  let i = 0;
-  return markdown.replace(BLOCK, () => "```mermaid\n" + fixed[i++] + "\n```");
 }
 
 /** True when Mermaid's parser accepts the diagram. */

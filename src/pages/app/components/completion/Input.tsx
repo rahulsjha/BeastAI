@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { GripHorizontalIcon, Loader2, Maximize2Icon, MicIcon, Minimize2Icon, PaperclipIcon, PlusIcon, XIcon } from "lucide-react";
-import { AutoSpeechVAD } from "./AutoSpeechVad";
+import { ArrowDownIcon, GripHorizontalIcon, Loader2, Maximize2Icon, Minimize2Icon, PaperclipIcon, PlusIcon, XIcon } from "lucide-react";
+import { MicButton } from "../VoiceInput";
+import { getModeDef } from "@/config/modes";
+import type { VoiceInput } from "@/hooks/useVoiceInput";
 import { useApp } from "@/contexts";
 import { getPanelHeight, panelMax, panelMin, setPanelHeight } from "@/hooks/useWindow";
 import {
@@ -50,13 +52,26 @@ export const Input = ({
   isScreenshotLoading,
   addFile,
   removeFile,
-  enableVAD,
-  setEnableVAD,
-  setState,
-}: UseCompletionReturn & { isHidden: boolean }) => {
-  const { selectedAudioDevices, currentMode } = useApp();
+  voice,
+  followUp,
+  setFollowUp,
+  onVoiceToggle,
+  onVoiceSend,
+}: UseCompletionReturn & {
+  isHidden: boolean;
+  voice: VoiceInput;
+  followUp: string;
+  setFollowUp: (text: string) => void;
+  onVoiceToggle: () => void;
+  onVoiceSend: () => void;
+}) => {
+  const { currentMode } = useApp();
+  // While the mic writes into a box, typing there would be overwritten.
+  const speakingMain = voice.active && voice.target === "main";
+  const speakingFollowUp = voice.active && voice.target === "followup";
   // Which model is answering, and for how long (shown while it works).
-  const modelLabel = currentMode === "coding" || currentMode === "debug" ? "Claude Opus 5.5 · high" : "Groq (fast)";
+  const answering = getModeDef(currentMode);
+  const modelLabel = answering.model.includes("opus") ? "Claude Opus 5.5 · high" : answering.aiProvider === "claude-cli" ? "Claude Sonnet" : "gpt-oss-120b (fast)";
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!isLoading) return;
@@ -92,14 +107,19 @@ export const Input = ({
     window.addEventListener("mouseup", up);
   };
   const isTall = panelH >= panelMax() - 8;
-  const [followUp, setFollowUp] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
-  // New question in the thread (typed, screenshot or Auto): bring it into view.
+  // New question in the thread (typed, spoken or screenshot): bring it into view.
   useEffect(() => {
     if (!isLoading) return;
-    const t = setTimeout(() => document.getElementById("latest-marker")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+    const t = setTimeout(() => document.getElementById("latest-marker")?.scrollIntoView({ block: "start" }), 50);
     return () => clearTimeout(t);
   }, [isLoading, lastQuestion]);
+  // Scrolled up while reading: offer a quick way back to the newest text.
+  const [away, setAway] = useState(false);
+  const toLatest = () => {
+    const el = document.querySelector(".answer-content")?.closest("[data-radix-scroll-area-viewport]");
+    el?.scrollTo({ top: el.scrollHeight, behavior: isLoading ? "auto" : "smooth" });
+  };
   const followUpFileRef = useRef<HTMLInputElement>(null);
   // Earlier turns of this conversation (the latest one is shown below them as the answer).
   const sorted = [...conversationHistory].sort((a, b) => a.timestamp - b.timestamp);
@@ -120,6 +140,7 @@ export const Input = ({
     setFollowUp("");
   };
   const sendFollowUp = () => {
+    if (speakingFollowUp) return onVoiceSend();
     const t = followUp.trim();
     if (isLoading || (!t && !attachedFiles.length)) return;
     setFollowUp("");
@@ -143,7 +164,13 @@ export const Input = ({
               placeholder="Ask anything…  ↵ send · ⇧↵ new line"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyPress}
+              onKeyDown={(e) => {
+                if (speakingMain && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+                  e.preventDefault();
+                  onVoiceSend();
+                } else handleKeyPress(e);
+              }}
+              readOnly={speakingMain}
               onPaste={handlePaste}
               disabled={isLoading || isHidden}
               rows={1}
@@ -271,7 +298,15 @@ export const Input = ({
             </div>
           </div>
 
-          <ScrollArea ref={scrollAreaRef} horizontal className="h-[calc(100vh-17.5rem)] min-h-[160px]">
+          <div className="relative">
+          <ScrollArea
+            ref={scrollAreaRef}
+            className="h-[calc(100vh-17.5rem)] min-h-[160px]"
+            onScrollCapture={(e) => {
+              const el = e.target as HTMLElement;
+              if (el.matches("[data-radix-scroll-area-viewport]")) setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 160);
+            }}
+          >
             <div className="answer-content p-4">
               {error && (
                 <div className="mb-4 p-3 bg-destructive/10 border border-destructive/20 rounded text-sm text-destructive">
@@ -372,7 +407,7 @@ export const Input = ({
                   </span>
                 </div>
               )}
-              {response && <Markdown>{response}</Markdown>}
+              {response && <Markdown isStreaming={isLoading}>{response}</Markdown>}
               {/* The answer keeps arriving below; scroll freely meanwhile. */}
               {isLoading && response && (
                 <div className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground select-none">
@@ -420,6 +455,17 @@ export const Input = ({
               )}
             </div>
           </ScrollArea>
+          {away && (
+            <button
+              id="to-latest"
+              onClick={toLatest}
+              title="Go to the newest text"
+              className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full border border-input/60 bg-neutral-800/90 px-2.5 py-1 text-[11px] text-white shadow-md hover:bg-neutral-700"
+            >
+              <ArrowDownIcon className="h-3 w-3" /> Latest
+            </button>
+          )}
+          </div>
           {/* Follow-up in the same conversation: text and/or more screenshots */}
           {attachedFiles.length > 0 && (
             <div id="followup-pending" className="flex flex-wrap items-center gap-1.5 border-t border-input/50 px-2 pt-2">
@@ -457,6 +503,7 @@ export const Input = ({
               id="followup-input"
               value={followUp}
               onChange={(e) => setFollowUp(e.target.value)}
+              readOnly={speakingFollowUp}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
                   e.preventDefault();
@@ -474,28 +521,7 @@ export const Input = ({
             <Button size="sm" variant="outline" className="h-8 px-2 text-[10px]" disabled={isScreenshotLoading} onClick={() => void captureScreenshot()} title="Add an area to this follow-up (⌘⇧S)">
               + Area
             </Button>
-            {enableVAD ? (
-              <div id="followup-voice" title="Listening — speak your follow-up; click to stop" className="[&_button]:h-8 [&_button]:w-8">
-                <AutoSpeechVAD
-                  key={selectedAudioDevices.input.id}
-                  submit={submit}
-                  setState={setState}
-                  setEnableVAD={setEnableVAD}
-                  microphoneDeviceId={selectedAudioDevices.input.id}
-                />
-              </div>
-            ) : (
-              <Button
-                id="followup-voice"
-                size="sm"
-                variant="outline"
-                className="h-8 px-2 text-[10px]"
-                onClick={() => setEnableVAD(true)}
-                title="Speak a follow-up: what you say is added to this conversation and answered (Auto pauses meanwhile)"
-              >
-                <MicIcon className="h-3 w-3" />
-              </Button>
-            )}
+            <MicButton id="followup-voice" small voice={voice} onToggle={onVoiceToggle} />
             <Button size="sm" variant="outline" className="h-8 px-2 text-[10px]" onClick={() => followUpFileRef.current?.click()} title="Attach images or files to this follow-up">
               <PaperclipIcon className="h-3 w-3" />
             </Button>

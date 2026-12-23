@@ -7,6 +7,7 @@ import { useApp } from "@/contexts";
 import { getModeDef, type ModeKey } from "@/config/modes";
 import { downscalePng } from "@/lib/image-resize";
 import { addQA } from "@/lib/storage/qa-history";
+import { refreshSummary } from "@/lib/conversation-summary";
 import { attachmentsForHistory, cacheConversation, getCachedConversation } from "@/lib/conversation-cache";
 import {
   fetchAIResponse,
@@ -36,8 +37,9 @@ interface AttachedFile {
 }
 
 // The screenshot button always lets the user drag-select the area to capture
-// (full-screen grabs are used only by Solve screen).
 const SCREENSHOT_FULL_SCREEN = false;
+
+const SCREEN_MS = 60;
 
 // Documents we can parse to text (no image/vision needed).
 const isTextDocument = (file: File): boolean => {
@@ -110,7 +112,6 @@ export const useCompletion = () => {
     conversationHistory: [],
   });
   const [micOpen, setMicOpen] = useState(false);
-  const [enableVAD, setEnableVAD] = useState(false);
   const [messageHistoryOpen, setMessageHistoryOpen] = useState(false);
   const [isFilesPopoverOpen, setIsFilesPopoverOpen] = useState(false);
   const [isScreenshotLoading, setIsScreenshotLoading] = useState(false);
@@ -194,6 +195,28 @@ export const useCompletion = () => {
     setState((prev) => ({ ...prev, attachedFiles: [] }));
   }, []);
 
+  // Words can arrive hundreds of times a second. Draw the first at once, then at
+  // most every SCREEN_MS, so scrolling stays smooth while an answer streams in.
+  const answerScreen = (requestId: string, signal: AbortSignal) => {
+    let text = "";
+    let drawnAt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (currentRequestIdRef.current !== requestId || signal.aborted) return;
+      drawnAt = Date.now();
+      setState((prev) => (prev.response === text ? prev : { ...prev, response: text }));
+    };
+    return {
+      update: (all: string) => {
+        text = all;
+        timer ??= setTimeout(flush, Math.max(0, SCREEN_MS - (Date.now() - drawnAt)));
+      },
+      flush,
+    };
+  };
+
   const submit = useCallback(
     async (speechText?: string, opts?: { mode?: string; fast?: boolean }) => {
       // Attachments can be sent without a message; use a sensible default.
@@ -239,6 +262,8 @@ export const useCompletion = () => {
 
       abortControllerRef.current = new AbortController();
       const signal = abortControllerRef.current.signal;
+      // Known before the first answer, so its session and summary belong to it.
+      const conversationId = state.currentConversationId || generateConversationId("chat");
 
       try {
         // Prepare message history for the AI
@@ -275,7 +300,7 @@ export const useCompletion = () => {
           }
         }
         // Prepend parsed document text to the question so the model can use it.
-        // Auto (spoken) questions are marked so the model can fix speech-to-text slips.
+        // Spoken questions are marked so the model can fix speech-to-text slips.
         const asked = opts?.fast ? `[Spoken] ${input}` : input;
         const userMessageWithDocs = docSections.length
           ? `${docSections.join("\n\n")}\n\n---\n\n${asked}`
@@ -316,6 +341,7 @@ export const useCompletion = () => {
 
         try {
           // Use the fetchAIResponse function with signal
+          const screen = answerScreen(requestId, signal);
           for await (const chunk of fetchAIResponse({
             provider: usePluelyAPI ? undefined : provider,
             selectedProvider: selectedAIProvider,
@@ -324,9 +350,10 @@ export const useCompletion = () => {
             userMessage: userMessageWithDocs,
             imagesBase64,
             signal,
+            conversationId,
             // Debug keeps top quality: screenshots go to Claude Opus (lean CLI start),
             // not the fast Groq vision path used by the other modes.
-            noFastVision: (opts?.mode ?? currentMode) === "debug",
+            noFastVision: (opts?.mode ?? currentMode) === "debug" && !!selectedAIProvider.variables.model?.includes("opus"),
           } as any)) {
             // Only update if this is still the current request
             if (currentRequestIdRef.current !== requestId) {
@@ -339,11 +366,9 @@ export const useCompletion = () => {
             }
 
             fullResponse += chunk;
-            setState((prev) => ({
-              ...prev,
-              response: prev.response + chunk,
-            }));
+            screen.update(fullResponse);
           }
+          screen.flush();
         } catch (e: any) {
           // Only show error if this is still the current request and not aborted
           if (currentRequestIdRef.current === requestId && !signal.aborted) {
@@ -363,14 +388,16 @@ export const useCompletion = () => {
 
         setState((prev) => ({ ...prev, isLoading: false }));
 
-        // Focus input after AI response is complete
+        // Focus input after AI response is complete, unless a box is already in use
+        // (e.g. a follow-up being typed).
         setTimeout(() => {
-          inputRef.current?.focus();
+          if (!/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? "")) inputRef.current?.focus();
         }, 100);
 
         // Save the conversation after successful completion
         if (fullResponse) {
-          const conversationId = await saveCurrentConversation(
+          await saveCurrentConversation(
+            conversationId,
             input,
             fullResponse,
             state.attachedFiles
@@ -412,6 +439,7 @@ export const useCompletion = () => {
       currentMode,
       allAiProviders,
       state.conversationHistory,
+      state.currentConversationId,
     ]
   );
 
@@ -458,6 +486,7 @@ export const useCompletion = () => {
   // are now imported from lib/database/chat-history.action.ts
 
   const loadConversation = useCallback((conversation: ChatConversation) => {
+    cancel(); // an answer still arriving belongs to the conversation being left
     setState((prev) => ({
       ...prev,
       currentConversationId: conversation.id,
@@ -467,9 +496,10 @@ export const useCompletion = () => {
       error: null,
       isLoading: false,
     }));
-  }, []);
+  }, [cancel]);
 
   const startNewConversation = useCallback(() => {
+    cancel();
     setThreadOpen(false);
     setState((prev) => ({
       ...prev,
@@ -481,10 +511,11 @@ export const useCompletion = () => {
       isLoading: false,
       attachedFiles: [],
     }));
-  }, []);
+  }, [cancel]);
 
   const saveCurrentConversation = useCallback(
     async (
+      conversationId: string,
       userMessage: string,
       assistantResponse: string,
       attachedFiles: AttachedFile[]
@@ -495,8 +526,6 @@ export const useCompletion = () => {
         return;
       }
 
-      const conversationId =
-        state.currentConversationId || generateConversationId("chat");
       const timestamp = Date.now();
 
       const userMsg: ChatMessage = {
@@ -544,6 +573,8 @@ export const useCompletion = () => {
       };
 
       cacheConversation(conversation);
+      // Older turns are summarised in the background, ready for the next question.
+      void refreshSummary(conversationId, newMessages.map(({ role, content }) => ({ role, content })));
       try {
         await saveConversation(conversation);
 
@@ -704,6 +735,7 @@ export const useCompletion = () => {
 
           abortControllerRef.current = new AbortController();
           const signal = abortControllerRef.current.signal;
+          const conversationId = state.currentConversationId || generateConversationId("chat");
 
           try {
             // Prepare message history for the AI
@@ -748,6 +780,7 @@ export const useCompletion = () => {
             }));
 
             // Use the fetchAIResponse function with image and signal
+            const screen = answerScreen(requestId, signal);
             for await (const chunk of fetchAIResponse({
               provider: usePluelyAPI ? undefined : provider,
               selectedProvider: selectedAIProvider,
@@ -756,6 +789,7 @@ export const useCompletion = () => {
               userMessage: prompt,
               imagesBase64: [base64],
               signal,
+              conversationId,
             })) {
               // Only update if this is still the current request
               if (currentRequestIdRef.current !== requestId || signal.aborted) {
@@ -763,11 +797,9 @@ export const useCompletion = () => {
               }
 
               fullResponse += chunk;
-              setState((prev) => ({
-                ...prev,
-                response: prev.response + chunk,
-              }));
+              screen.update(fullResponse);
             }
+            screen.flush();
 
             // Only proceed if this is still the current request
             if (currentRequestIdRef.current !== requestId || signal.aborted) {
@@ -776,14 +808,14 @@ export const useCompletion = () => {
 
             setState((prev) => ({ ...prev, isLoading: false }));
 
-            // Focus input after screenshot AI response is complete
+            // Focus input after screenshot AI response is complete, unless a box is in use
             setTimeout(() => {
-              inputRef.current?.focus();
+              if (!/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? "")) inputRef.current?.focus();
             }, 100);
 
             // Save the conversation after successful completion
             if (fullResponse) {
-              const conversationId = await saveCurrentConversation(prompt, fullResponse, [
+              await saveCurrentConversation(conversationId, prompt, fullResponse, [
                 attachedFile,
               ]);
               addQA({ conversationId, question: prompt, answer: fullResponse, mode: currentMode, at: Date.now(), hadImage: true });
@@ -1256,11 +1288,6 @@ export const useCompletion = () => {
     };
   }, []);
 
-  const toggleRecording = useCallback(() => {
-    setEnableVAD(!enableVAD);
-    setMicOpen(!micOpen);
-  }, [enableVAD, micOpen]);
-
   // Cleanup abort controller on unmount
   useEffect(() => {
     return () => {
@@ -1284,7 +1311,6 @@ export const useCompletion = () => {
     globalShortcuts.registerAudioCallback,
     globalShortcuts.registerInputRef,
     globalShortcuts.registerScreenshotCallback,
-    toggleRecording,
     captureScreenshot,
     inputRef,
   ]);
@@ -1308,8 +1334,6 @@ export const useCompletion = () => {
     cancel,
     reset,
     setState,
-    enableVAD,
-    setEnableVAD,
     micOpen,
     setMicOpen,
     currentConversationId: state.currentConversationId,

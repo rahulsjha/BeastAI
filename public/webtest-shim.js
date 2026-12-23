@@ -50,9 +50,6 @@
     if (cmd === "capture_to_base64") {
       return post("/screenshot", {}).then((r) => r.image);
     }
-    if (cmd === "extract_screen_question") {
-      return post("/extract-question", {});
-    }
     if (cmd === "debug_analyze_screen") {
       return post("/debug", {});
     }
@@ -147,8 +144,8 @@
           else headers = init.headers;
         }
         var body = init && init.body ? JSON.parse(init.body) : {};
-        // Groq with stream:true -> relay the SSE stream so the browser gets tokens live.
-        if (isGroq && body && body.stream) {
+        // stream:true -> relay the SSE stream so the browser gets tokens live.
+        if (body && body.stream) {
           return _fetch(BRIDGE + "/stream-proxy", {
             method: "POST",
             headers: { "Content-Type": "application/json" },

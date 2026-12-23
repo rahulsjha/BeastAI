@@ -1,6 +1,6 @@
 import { useApp } from "@/contexts";
 import { useState } from "react";
-import { MODES, MODE_ORDER, getConceptStyle, setConceptStyle, type ConceptStyle } from "@/config/modes";
+import { MODES, MODE_ORDER, getAnswerStyle, setAnswerStyle, type AnswerStyle } from "@/config/modes";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,13 +10,16 @@ import { cn } from "@/lib/utils";
  */
 export const ModeSelector = () => {
   const { currentMode, applyMode } = useApp();
-  const [style, setStyle] = useState<ConceptStyle>(getConceptStyle());
-  const toggleStyle = () => {
-    const next: ConceptStyle = style === "short" ? "general" : "short";
-    setConceptStyle(next);
-    setStyle(next);
-    applyMode("conceptual"); // re-apply so model + prompt switch now (typed, voice and Listen)
+  const [, refresh] = useState(0);
+  const style = getAnswerStyle(currentMode);
+  const change = (next: Partial<AnswerStyle>) => {
+    setAnswerStyle(currentMode, next);
+    refresh((n) => n + 1);
+    applyMode(currentMode); // re-apply so model + prompt switch now (typed, voice and screenshots)
   };
+  const short = style.length === "short";
+  const opus = style.model === "opus";
+  const pill = "rounded-full border px-1.5 py-1 text-[10px] font-semibold whitespace-nowrap transition-colors";
 
   return (
     <div className="flex items-center gap-1 shrink-0">
@@ -46,21 +49,23 @@ export const ModeSelector = () => {
         );
       })}
     </div>
-    {/* Concept only: General (full answer) or Short (definition in ≤3 lines, fastest) */}
-    {currentMode === "conceptual" && (
-      <button
-        onClick={toggleStyle}
-        title={style === "short" ? "Short: definition only, ≤3 lines (click for General)" : "General: full answer (click for Short)"}
-        className={cn(
-          "rounded-full border px-1.5 py-1 text-[10px] font-semibold whitespace-nowrap transition-colors",
-          style === "short"
-            ? "border-amber-400/60 bg-amber-400/15 text-amber-300"
-            : "border-input/60 text-muted-foreground hover:text-foreground"
-        )}
-      >
-        {style === "short" ? "⚡ Short" : "Full"}
-      </button>
-    )}
+    {/* Every mode, remembered per mode: how long the answer is, and which model writes it */}
+    <button
+      id="answer-length"
+      onClick={() => change({ length: short ? "full" : "short" })}
+      title={short ? "Short answers (click for Full)" : "Full answers (click for Short)"}
+      className={cn(pill, short ? "border-amber-400/60 bg-amber-400/15 text-amber-300" : "border-input/60 text-muted-foreground hover:text-foreground")}
+    >
+      {short ? "Short" : "Full"}
+    </button>
+    <button
+      id="answer-model"
+      onClick={() => change({ model: opus ? "fast" : "opus" })}
+      title={opus ? "Claude Opus 5.5: strongest, starts slower (click for Fast)" : "Fast model: starts in about a second (click for Opus 5.5)"}
+      className={cn(pill, opus ? "border-violet-400/60 bg-violet-400/15 text-violet-200" : "border-sky-400/60 bg-sky-400/15 text-sky-200")}
+    >
+      {opus ? "Opus 5.5" : "⚡ Fast"}
+    </button>
     </div>
   );
 };

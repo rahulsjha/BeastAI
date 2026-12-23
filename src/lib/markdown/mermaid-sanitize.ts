@@ -119,13 +119,3 @@ export function sanitizeMermaid(code: string): string {
     .map((l) => sanitizeLine(fixBareNodes(l)))
     .join("\n");
 }
-
-/** Sanitizes every ```mermaid block inside a markdown string. */
-export function fixMermaidBlocks(markdown: string): string {
-  if (!markdown.includes("```mermaid")) return markdown;
-  return markdown.replace(
-    /```mermaid\n([\s\S]*?)(```|$)/g,
-    (_m, body: string, fence: string) =>
-      "```mermaid\n" + sanitizeMermaid(body) + fence
-  );
-}

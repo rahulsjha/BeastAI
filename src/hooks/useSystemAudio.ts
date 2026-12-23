@@ -718,7 +718,7 @@ export function useSystemAudio() {
     resizeWindow,
   ]);
 
-  // ⌘⇧M now toggles the single Auto switch (useAutoListen in the app page);
+  // ⌘⇧M now starts / stops voice input (useVoiceInput in the app page);
   // this older Listen engine is no longer started from a shortcut.
   const capturingRef = useRef(capturing);
   capturingRef.current = capturing;

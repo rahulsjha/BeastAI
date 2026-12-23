@@ -50,27 +50,18 @@ const ROWS: Row[] = [
     tryIt: () => fire("trigger-screenshot"),
   },
   {
-    id: "solve_screen",
-    fallback: "cmd+shift+o",
-    what: "Solve screen",
-    how: "Watches the screen every few seconds and answers each new question it finds. Press again to stop.",
-    event: "custom-shortcut-triggered",
-    action: "solve_screen",
-    tryIt: () => fire("custom-shortcut-triggered", { action: "solve_screen" }),
-  },
-  {
     id: "system_audio",
     fallback: "cmd+shift+m",
-    what: "Auto on / off",
-    how: "Pauses or resumes Auto: hearing you and the interviewer and answering every question automatically.",
+    what: "Voice input",
+    how: "Starts or stops the mic. Your words appear live in the question box; ↵ sends them.",
     event: "toggle-system-audio",
     tryIt: () => fire("toggle-system-audio"),
   },
   {
     id: "audio_recording",
     fallback: "cmd+shift+a",
-    what: "Auto on / off (same as ⌘⇧M)",
-    how: "Also pauses or resumes Auto. Just speak — questions are detected and answered on their own.",
+    what: "Voice input (same as ⌘⇧M)",
+    how: "Also starts or stops the mic. In an open answer it adds to that conversation.",
     event: "start-audio-recording",
     tryIt: () => fire("start-audio-recording"),
   },
@@ -264,7 +255,7 @@ export function ShortcutsPanel({ onClose }: { onClose: () => void }) {
                 variant="outline"
                 className="h-7 gap-1 px-2 text-[11px]"
                 onClick={() => setConfirmQuit(true)}
-                title="Close the app completely (Listen, Solve screen and shortcuts stop)"
+                title="Close the app completely (voice input and shortcuts stop)"
               >
                 <PowerIcon className="h-3.5 w-3.5" /> Quit Beast
               </Button>
