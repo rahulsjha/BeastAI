@@ -35,14 +35,15 @@ export interface ModeDef {
 // Variable keys are lowercase: the app extracts {{API_KEY}} -> "api_key" and
 // uppercases again at substitution time.
 const CF_STT = {
-  sttProvider: "cloudflare-whisper",
+  sttProvider: "cloudflare-nova",
   sttVariables: { api_key: SECRETS.CF_API_KEY },
 };
 
-// Voice: Groq Whisper turbo (fastest). Cloudflare Whisper is the fallback when no Groq key is set.
-const VOICE_STT = SECRETS.GROQ_API_KEY
-  ? { sttProvider: "groq-whisper-interview", sttVariables: { api_key: SECRETS.GROQ_API_KEY } }
-  : CF_STT;
+// Voice: Nova-3 on Cloudflare is the fastest. Without a Cloudflare key, Groq Whisper.
+const VOICE_STT =
+  SECRETS.GROQ_API_KEY && !SECRETS.CF_API_KEY
+    ? { sttProvider: "groq-whisper-interview", sttVariables: { api_key: SECRETS.GROQ_API_KEY } }
+    : CF_STT;
 
 // Without a Groq key the same model runs on Cloudflare; without either, Claude answers (slower).
 const CF_FAST = {

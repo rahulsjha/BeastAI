@@ -72,7 +72,7 @@ Code and Debug use **Claude Opus** through your own Claude Code login — no API
 <td valign="top">
 
 ### 🎤 Live voice
-Press the **mic**, speak, and the words appear while you talk. It listens until you press stop, and sends only when you do.
+Press the **mic** once: Beast hears you **and the meeting**, shows the words live, and answers each question as soon as it has been asked.
 
 </td>
 <td valign="top">
@@ -98,7 +98,7 @@ Keys live only in `.env.local`. History stays on your machine. Nothing is upload
 | Source code | **Open (GPL-3.0)** — read every line | Closed |
 | Models | **Claude Opus** for code & debug, **Groq** for sub-second answers | Vendor's choice |
 | Your history | **On your Mac only** | Vendor's servers |
-| Live voice typing, follow-ups with screenshots, shortcut tester | ✅ | Varies |
+| Live listening (you + the meeting), follow-ups with screenshots, shortcut tester | ✅ | Varies |
 
 <br/>
 
@@ -120,7 +120,7 @@ Click any card to jump to its video and step-by-step guide.
 <tr>
 <td align="center"><a href="#7-debug"><img src="docs/assets/thumbs/07-debug.gif" alt="Debug" /><br/><b>7 · Debug</b></a><br/><sub>Root cause → fix → before vs after</sub></td>
 <td align="center"><a href="#8-design-mcq-any-language"><img src="docs/assets/thumbs/08-design-mcq-language.gif" alt="Design, MCQ, any language" /><br/><b>8 · Design, MCQ, any language</b></a><br/><sub>Full system design · right option · always answered in English</sub></td>
-<td align="center"><a href="#9-voice"><b>9 · 🎤 Voice</b></a><br/><sub>⌘⇧M — live words while you speak</sub></td>
+<td align="center"><a href="#9-voice"><b>9 · 🎤 Voice</b></a><br/><sub>⌘⇧M — hears you and the meeting, answers by itself</sub></td>
 </tr>
 <tr>
 <td align="center"><a href="#10-documents"><img src="docs/assets/thumbs/10-documents.gif" alt="Documents" /><br/><b>10 · Documents</b></a><br/><sub>Résumé, notes, PDFs, logs</sub></td>
@@ -303,12 +303,16 @@ Follow-ups continue the same Claude session, so it remembers what it already saw
 <a id="9-voice"></a>
 ### 9 · Voice — 🎤 or ⌘⇧M
 
-> Works in every mode and in the follow-up box. The mic is off until you press it.
+> Works in every mode. Nothing is heard until you press it.
 
 **How to use it**
-1. Press **🎤** (or **⌘⇧M**) and speak. The words appear while you talk.
-2. It keeps listening through pauses until you stop it.
-3. **➤** (or **Enter**) stops and sends · **✓** (or 🎤 again) stops so you can edit first · **✕** discards.
+1. Press **🎤** (or **⌘⇧M**). Beast hears your microphone and the computer's audio: everyone in Zoom, Meet, Teams or a browser call, with or without headphones.
+2. The words appear live, marked **You** or **Meeting**. About half a second after the speaker pauses, the question is sent by itself.
+3. It keeps listening until you press **🎤** again. **➤** sends right away · **✕** stops and drops what is being said.
+
+- In a meeting only **questions** are sent; anything else is shown with **➤** in case you want it answered. When no one else has spoken for a minute, everything you say is sent.
+- Questions are answered one at a time, in order.
+- Speech goes to **Nova-3** on Cloudflare, chosen for speed (about 0.3 s a phrase). Whisper is the fallback. While someone is speaking, their audio is uploaded a few times to show the words live, so long meetings use more of your Cloudflare quota.
 
 <details><summary><b>Good to know</b></summary>
 
@@ -398,7 +402,7 @@ claude -p "say hi"            # prints a reply? good. If not, run `claude` and l
 ```
 
 **5. Allow two permissions** when macOS asks (or in *System Settings → Privacy & Security*):
-- **Screen & System Audio Recording** → **Beast** (screenshots, live transcript)
+- **Screen & System Audio Recording** → **Beast** (screenshots, hearing the meeting)
 - **Microphone** → **Beast** (voice questions, your side of the transcript)
 
 Then restart Beast once: `osascript -e 'quit app "Beast"'; open -a Beast`
@@ -482,7 +486,8 @@ flowchart LR
 |:--|:--|
 | App shell | **Tauri 2** (Rust) — transparent always-on-top window, hidden from screen capture, global shortcuts, system-audio capture |
 | UI | **React 19 + TypeScript + Vite**, Tailwind, Radix |
-| Fast answers & vision | **Groq** — `gpt-oss-120b`, Qwen vision, Whisper |
+| Fast answers & vision | **Groq** — `gpt-oss-120b`, Qwen vision |
+| Speech to text | **Deepgram Nova-3** on Cloudflare; Whisper as the fallback |
 | Deep answers | **Claude Opus** through the logged-in **Claude Code CLI** |
 | Storage | SQLite (Tauri plugin) — on this computer only |
 
@@ -506,7 +511,8 @@ More detail: [features guide](docs/features.md) · [model routing](docs/model-ro
 |:--|:--|
 | “Screen Recording is off for Beast” | System Settings → Privacy & Security → Screen & System Audio Recording → turn on **Beast**, then quit and reopen it |
 | Beast doesn't show over a full-screen app | Press ⌘\\ twice; check *Always on top* in Dashboard → Settings |
-| The mic hears nothing | Allow **Beast** in System Settings → Privacy & Security → Microphone and Speech Recognition, then press 🎤 again |
+| The mic hears nothing | Allow **Beast** in System Settings → Privacy & Security → Microphone, then press 🎤 again |
+| It doesn't hear the meeting | Allow **Beast** in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen it |
 | Code / Debug answers fail | Run `claude -p "hi"` — if it asks you to log in, run `claude` and log in |
 | Concept / Design answers fail | Check `VITE_GROQ_API_KEY` in `.env.local`, then rebuild |
 
@@ -547,7 +553,7 @@ History, transcripts and conversations live in a local SQLite database on your M
 ## 🗺 Roadmap
 
 - [x] Screenshot → answer in ~2–3 s, in every mode
-- [x] Live voice typing in every mode
+- [x] Live listening to you and the meeting, in every mode
 - [x] Follow-ups with screenshots and files, History → Continue
 - [x] Shortcuts panel with live ✓ tester
 - [ ] Signed `.dmg` in GitHub Releases

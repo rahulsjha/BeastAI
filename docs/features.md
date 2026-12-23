@@ -6,7 +6,7 @@ Beast is a small always-on-top bar (600px wide) that answers interview questions
 
 | Button | What it does |
 |---|---|
-| 🎤 **Mic** (right of the question bar, and in the follow-up box) | Press it (or ⌘⇧M / ⌘⇧A) and speak: the words appear while you talk, in every mode. It listens until you stop it. ➤ or Enter = stop and send · ✓ = stop and edit · ✕ = discard. |
+| 🎤 **Mic** (right of the question bar, and in the follow-up box) | Press it (or ⌘⇧M / ⌘⇧A) and Beast hears you and the meeting (the computer's audio), in every mode. Words appear live, and a question is sent by itself about half a second after the speaker pauses. It listens until you press it again. ➤ = send now · ✕ = stop and drop. |
 | **Design · Code · Concept · Debug** | Interview mode. Picks the model, answer format and voice settings in one click (see *Modes*). |
 | 💻 **Screenshot** | Grabs the whole screen and shows a card: **Send now · + Another screenshot · + Area · ✎ Add text · Clear**. **⌘↵** captures and sends at once; ⌘⇧S drags an area. |
 | 📎 **Attach** | Attach images or text documents (`.md`, `.txt`, code). Their content is used in the answer. |
@@ -121,4 +121,4 @@ The answer always has: **Root cause → Evidence** (the exact trace line / what 
 ## Privacy & setup
 
 - Keys load from `.env.local` (Groq, Cloudflare). Claude answers use your logged-in `claude` CLI — no API key.
-- macOS permissions: **Microphone** (voice), **Screen & System Audio Recording** (screenshots, Debug watch).
+- macOS permissions: **Microphone** (voice), **Screen & System Audio Recording** (screenshots, hearing the meeting, Debug watch).

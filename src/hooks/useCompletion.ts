@@ -241,7 +241,8 @@ export const useCompletion = () => {
         return;
       }
 
-      if (speechText) {
+      // A spoken question leaves whatever is being typed alone.
+      if (speechText && !opts?.fast) {
         setState((prev) => ({
           ...prev,
           input: speechText,
@@ -418,7 +419,7 @@ export const useCompletion = () => {
           // Clear input and attached files after saving
           setState((prev) => ({
             ...prev,
-            input: "",
+            input: opts?.fast ? prev.input : "",
             attachedFiles: [],
           }));
         }

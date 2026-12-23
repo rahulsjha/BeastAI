@@ -8,7 +8,7 @@ import { useApp as useAppContext } from "@/contexts";
 import { CaptionsIcon, HistoryIcon, KeyboardIcon } from "lucide-react";
 import { ShortcutsPanel } from "./components/help/ShortcutsPanel";
 import { HideButton, HidePanel } from "./components/HideMenu";
-import { MicButton, VoiceBar } from "./components/VoiceInput";
+import { type Heard, MicButton, VoiceBar } from "./components/VoiceInput";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import { useLiveTranscript } from "@/hooks/useLiveTranscript";
 import { useGlobalShortcuts } from "@/hooks/useGlobalShortcuts";
@@ -21,6 +21,7 @@ import { LiveTranscript } from "./components/transcript/LiveTranscript";
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "@/layouts";
 import { getPlatform } from "@/lib";
+import { looksLikeQuestion } from "@/lib/functions/transcript-filter";
 
 const App = () => {
   const { isHidden } = useApp();
@@ -51,36 +52,24 @@ const App = () => {
   // a line only when its Answer button is pressed.
   const live = useLiveTranscript({ getMode: () => modeRef.current });
 
-  // Voice input: press the mic, speak, see the words in the box, then send.
+  // Listening: one press hears you and the meeting; questions go to the AI by themselves.
   const [followUp, setFollowUp] = useState("");
+  const [unsent, setUnsent] = useState<Heard | null>(null); // heard, but not a question
+  const meetingSpokeAt = useRef(0);
+  const ask = (text: string) => {
+    setUnsent(null);
+    queue.enqueue(text, { mode: modeRef.current, source: "auto", fast: true }); // fast = spoken: slips get corrected
+  };
   const voice = useVoiceInput({
-    onText: (text, target) => (target === "followup" ? setFollowUp(text) : completion.setInput(text)),
+    onPhrase: (text, from) => {
+      if (from === "meeting") meetingSpokeAt.current = Date.now();
+      // Talking to Beast alone, everything you say is for it. In a meeting, only questions are sent.
+      const alone = from === "you" && Date.now() - meetingSpokeAt.current > 60_000;
+      if (alone || looksLikeQuestion(text)) ask(text);
+      else setUnsent({ text, from });
+    },
   });
-  const completionRef = useRef(completion);
-  completionRef.current = completion;
-  const answerOpen = completion.isPopoverOpen && !historyOpen;
-  const toggleVoice = (target: "main" | "followup" = answerOpen ? "followup" : "main") => {
-    if (voice.state === "listening") void voice.stop();
-    else if (!voice.active) void voice.start(target, target === "followup" ? followUp : completion.input);
-  };
-  const sendVoice = async () => {
-    if (completionRef.current.isLoading) return; // wait for the current answer
-    const target = voice.target;
-    const text = await voice.stop();
-    if (!text?.trim() || completionRef.current.isLoading) return;
-    if (target === "followup") setFollowUp("");
-    void completionRef.current.submit(text, { fast: true }); // marked as spoken: slips get corrected
-  };
-  // Another conversation was opened, or the answer was closed: don't write into it.
-  const conversationId = completion.currentConversationId;
-  const voiceRef = useRef(voice);
-  voiceRef.current = voice;
-  const spokenIn = useRef(conversationId);
-  useEffect(() => {
-    const changed = spokenIn.current && spokenIn.current !== conversationId;
-    spokenIn.current = conversationId;
-    if (changed && voiceRef.current.active && voiceRef.current.target === "followup") voiceRef.current.cancel();
-  }, [conversationId]);
+  const toggleVoice = () => void (voice.active ? voice.stop() : voice.start());
 
   const shortcuts = useGlobalShortcuts();
   const toggleVoiceRef = useRef(toggleVoice);
@@ -104,7 +93,7 @@ const App = () => {
       isPopoverOpen: completion.isPopoverOpen,
       history: completion.conversationHistory.length,
     };
-    (window as any).__voice = { state: voice.state, target: voice.target, text: voice.text, error: voice.error, input: completion.input, followUp };
+    (window as any).__voice = { state: voice.state, live: voice.live, hears: voice.hears, note: voice.note, error: voice.error, unsent, input: completion.input, followUp };
     (window as any).__auto = {
       on: false,
       entries: live.entries.map((e) => ({ speaker: e.speaker, text: e.text, isQuestion: e.isQuestion, status: e.status })),
@@ -189,8 +178,16 @@ const App = () => {
 
           {hideOpen && <HidePanel onClose={() => setHideOpen(false)} />}
 
-          {/* The mic is on: what is being heard, live. */}
-          <VoiceBar voice={voice} canSend={!completion.isLoading} onStop={() => void voice.stop()} onSend={() => void sendVoice()} />
+          {/* Listening: what is being said, live. */}
+          <VoiceBar
+            voice={voice}
+            unsent={unsent}
+            onSendUnsent={() => unsent && ask(unsent.text)}
+            onDismiss={() => {
+              setUnsent(null);
+              voice.cancel();
+            }}
+          />
 
           {/* Live transcript — above the question bar so answers (which open below it) never cover it */}
           {transcriptOpen && (
@@ -244,11 +241,10 @@ const App = () => {
                 voice={voice}
                 followUp={followUp}
                 setFollowUp={setFollowUp}
-                onVoiceToggle={() => toggleVoice("followup")}
-                onVoiceSend={() => void sendVoice()}
+                onVoiceToggle={toggleVoice}
               />
               </div>
-              <MicButton id="voice-button" voice={voice} onToggle={() => toggleVoice()} />
+              <MicButton id="voice-button" voice={voice} onToggle={toggleVoice} />
             </div>
           )}
 
@@ -267,7 +263,7 @@ const App = () => {
                 // 📸: add the current screen to it (waits as a chip until Send).
                 if (action === "screen") setTimeout(() => void completion.captureFullScreen(), 250);
                 // 🎤: start a voice follow-up in it.
-                if (action === "voice") void voice.start("followup");
+                if (action === "voice") void voice.start();
               }}
             />
           )}

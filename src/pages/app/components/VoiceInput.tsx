@@ -1,8 +1,14 @@
-import { CheckIcon, Loader2, MicIcon, SendIcon, SquareIcon, XIcon } from "lucide-react";
+import { Loader2, MicIcon, SendIcon, SquareIcon, XIcon } from "lucide-react";
 import { Button } from "@/components";
-import type { VoiceInput } from "@/hooks/useVoiceInput";
+import type { VoiceInput, VoiceSource } from "@/hooks/useVoiceInput";
 
-/** Press to speak, press again to stop. Works the same in every mode. */
+const WHO: Record<VoiceSource, string> = { you: "You", meeting: "Meeting" };
+export interface Heard {
+  text: string;
+  from: VoiceSource;
+}
+
+/** Press to listen, press again to stop. Works the same in every mode. */
 export function MicButton({ id, voice, onToggle, small }: { id: string; voice: VoiceInput; onToggle: () => void; small?: boolean }) {
   const on = voice.state === "listening";
   const busy = voice.state === "starting" || voice.state === "finishing";
@@ -14,7 +20,7 @@ export function MicButton({ id, voice, onToggle, small }: { id: string; voice: V
       className={`shrink-0 cursor-pointer ${small ? "h-8 w-8" : "h-9 w-9"} ${on ? "bg-red-500 text-white hover:bg-red-600" : ""}`}
       aria-pressed={on}
       aria-label={on ? "Stop voice input" : "Start voice input"}
-      title={on ? "Stop listening (⌘⇧M)" : "Speak your question: the words appear as you talk (⌘⇧M)"}
+      title={on ? "Stop listening (⌘⇧M)" : "Listen to you and the meeting; questions are answered as they are asked (⌘⇧M)"}
       disabled={busy}
       onClick={onToggle}
     >
@@ -23,11 +29,17 @@ export function MicButton({ id, voice, onToggle, small }: { id: string; voice: V
   );
 }
 
-/** Live transcript line, shown while the mic is on. */
-export function VoiceBar({ voice, canSend, onStop, onSend }: { voice: VoiceInput; canSend: boolean; onStop: () => void; onSend: () => void }) {
-  if (!voice.active && !voice.error) return null;
-  const listening = voice.state === "listening";
+/** Shown while listening: who is speaking and what they are saying, live. */
+export function VoiceBar({ voice, unsent, onSendUnsent, onDismiss }: { voice: VoiceInput; unsent: Heard | null; onSendUnsent: () => void; onDismiss: () => void }) {
+  if (!voice.active && !voice.error && !unsent) return null;
   const clock = `${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, "0")}`;
+  const shown = voice.live ?? unsent;
+  const idle =
+    voice.state === "starting"
+      ? "Starting…"
+      : voice.state === "finishing"
+        ? "Finishing…"
+        : `Listening to ${voice.hears.you && voice.hears.meeting ? "you and the meeting" : voice.hears.meeting ? "the meeting" : "you"}…`;
   return (
     <div id="voice-bar" className="flex w-full min-w-0 items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/5 px-2 py-1.5 text-xs">
       {voice.active && (
@@ -41,28 +53,33 @@ export function VoiceBar({ voice, canSend, onStop, onSend }: { voice: VoiceInput
         </>
       )}
       <div className="mt-1 max-h-24 min-w-0 flex-1 overflow-y-auto">
-        <p id="voice-text" aria-live="polite" className={voice.text ? "whitespace-pre-wrap break-words" : "text-muted-foreground"}>
-          {voice.text || (voice.state === "starting" ? "Opening the microphone…" : listening ? "Listening… speak now" : voice.active ? "Finishing…" : "")}
+        <p id="voice-text" aria-live="polite" className={voice.live ? "break-words" : "break-words text-muted-foreground"}>
+          {shown ? (
+            <>
+              <span className="font-medium">{WHO[shown.from]}:</span> {shown.text}
+            </>
+          ) : (
+            voice.active && idle
+          )}
         </p>
-        {voice.error && <p className="text-red-300">{voice.error}</p>}
+        {(voice.error || voice.note) && <p className="text-red-300">{voice.error ?? voice.note}</p>}
       </div>
-      {voice.active ? (
-        <div className="flex shrink-0 items-center gap-1">
-          <Button id="voice-cancel" size="icon" variant="ghost" className="h-6 w-6" title="Discard what was heard" onClick={voice.cancel}>
-            <XIcon className="h-3.5 w-3.5" />
-          </Button>
-          <Button id="voice-stop" size="icon" variant="outline" className="h-6 w-6" disabled={!listening} title="Stop and keep the text, so you can edit it" onClick={onStop}>
-            <CheckIcon className="h-3.5 w-3.5" />
-          </Button>
-          <Button id="voice-send" size="icon" className="h-6 w-6" disabled={!listening || !canSend} title="Stop and send (↵)" onClick={onSend}>
+      <div className="flex shrink-0 items-center gap-1">
+        {(voice.live || unsent) && (
+          <Button
+            id="voice-send"
+            size="icon"
+            className="h-6 w-6"
+            title={voice.live ? "Send now, without waiting for the pause" : "Not sent, because it isn't a question. Send it anyway"}
+            onClick={voice.live ? voice.flush : onSendUnsent}
+          >
             <SendIcon className="h-3.5 w-3.5" />
           </Button>
-        </div>
-      ) : (
-        <Button size="icon" variant="ghost" className="h-6 w-6 shrink-0" title="Close" onClick={voice.clearError}>
+        )}
+        <Button id="voice-cancel" size="icon" variant="ghost" className="h-6 w-6" title={voice.active ? "Stop, and drop what is being said" : "Close"} onClick={onDismiss}>
           <XIcon className="h-3.5 w-3.5" />
         </Button>
-      )}
+      </div>
     </div>
   );
 }
