@@ -1,5 +1,17 @@
 export const SPEECH_TO_TEXT_PROVIDERS = [
   {
+    // Deepgram Nova-3 on Cloudflare: the fastest measured here (~0.3s a phrase;
+    // Whisper large-v3-turbo took 1.8–3s). Same key as the Whisper entry below.
+    id: "cloudflare-nova",
+    name: "Cloudflare Nova-3 (fastest)",
+    curl: `curl -X POST "https://api.cloudflare.com/client/v4/accounts/d27053e91cdcc6f2e55d2157e09cf132/ai/run/@cf/deepgram/nova-3?punctuate=true&language=en" \\
+      -H "Authorization: Bearer {{API_KEY}}" \\
+      -H "Content-Type: audio/wav" \\
+      --data-binary {{AUDIO}}`,
+    responseContentPath: "result.results.channels[0].alternatives[0].transcript",
+    streaming: false,
+  },
+  {
     // Cloudflare Workers AI — Whisper large-v3-turbo. JSON body with base64
     // audio; fill API_KEY (Workers AI token) in settings. Account id is in the
     // URL (an identifier, not a secret) so it isn't URL-encoded by the parser.

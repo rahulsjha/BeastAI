@@ -221,6 +221,14 @@ class H(BaseHTTPRequestHandler):
                 with urllib.request.urlopen(req, timeout=120) as r:
                     return self._send(200, json.loads(r.read()))
 
+            if self.path == "/transcribe-fast":  # the desktop app's transcribe_fast command
+                import base64
+                req = urllib.request.Request(
+                    data["url"], data=base64.b64decode(data["audio"]),
+                    headers={"Authorization": f"Bearer {data['token']}", "Content-Type": "audio/wav"}, method="POST")
+                with urllib.request.urlopen(req, timeout=20) as r:
+                    return self._send(200, json.loads(r.read()))
+
             return self._send(404, {"error": "not found"})
         except Exception as e:
             try:

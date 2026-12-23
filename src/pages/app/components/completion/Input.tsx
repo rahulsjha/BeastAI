@@ -56,19 +56,14 @@ export const Input = ({
   followUp,
   setFollowUp,
   onVoiceToggle,
-  onVoiceSend,
 }: UseCompletionReturn & {
   isHidden: boolean;
   voice: VoiceInput;
   followUp: string;
   setFollowUp: (text: string) => void;
   onVoiceToggle: () => void;
-  onVoiceSend: () => void;
 }) => {
   const { currentMode } = useApp();
-  // While the mic writes into a box, typing there would be overwritten.
-  const speakingMain = voice.active && voice.target === "main";
-  const speakingFollowUp = voice.active && voice.target === "followup";
   // Which model is answering, and for how long (shown while it works).
   const answering = getModeDef(currentMode);
   const modelLabel = answering.model.includes("opus") ? "Claude Opus 5.5 · high" : answering.aiProvider === "claude-cli" ? "Claude Sonnet" : "gpt-oss-120b (fast)";
@@ -140,7 +135,6 @@ export const Input = ({
     setFollowUp("");
   };
   const sendFollowUp = () => {
-    if (speakingFollowUp) return onVoiceSend();
     const t = followUp.trim();
     if (isLoading || (!t && !attachedFiles.length)) return;
     setFollowUp("");
@@ -164,13 +158,7 @@ export const Input = ({
               placeholder="Ask anything…  ↵ send · ⇧↵ new line"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (speakingMain && e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-                  e.preventDefault();
-                  onVoiceSend();
-                } else handleKeyPress(e);
-              }}
-              readOnly={speakingMain}
+              onKeyDown={handleKeyPress}
               onPaste={handlePaste}
               disabled={isLoading || isHidden}
               rows={1}
@@ -503,7 +491,6 @@ export const Input = ({
               id="followup-input"
               value={followUp}
               onChange={(e) => setFollowUp(e.target.value)}
-              readOnly={speakingFollowUp}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
                   e.preventDefault();

@@ -44,7 +44,7 @@ export const DEFAULT_SHORTCUT_ACTIONS: ShortcutAction[] = [
   {
     id: "system_audio",
     name: "Voice input",
-    description: "Start or stop the mic; what you say appears live in the question box",
+    description: "Start or stop listening to you and the meeting; questions are answered as they are asked",
     defaultKey: {
       macos: "cmd+shift+m",
       windows: "ctrl+shift+m",

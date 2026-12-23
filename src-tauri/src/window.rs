@@ -76,9 +76,17 @@ pub fn set_window_height(window: tauri::WebviewWindow, height: u32) -> Result<()
 
     // Simply set the window size with fixed width and new height
     let new_size = LogicalSize::new(600.0, height as f64);
+    let before = window.outer_position().ok();
     window
         .set_size(Size::Logical(new_size))
         .map_err(|e| format!("Failed to resize window: {}", e))?;
+    // While Beast is hidden, macOS can grow the window upwards, off the top of the
+    // screen: keep the top edge where it was.
+    if let (Some(before), Ok(after)) = (before, window.outer_position()) {
+        if after.y != before.y {
+            let _ = window.set_position(before);
+        }
+    }
 
     Ok(())
 }
