@@ -10,6 +10,7 @@ const READ_AT_QUIET = 0.2; // likely the end: read it now, before being sure
 const END_QUIET = 0.5; // the end of a phrase
 const END_QUIET_OPEN = 1.3; // …when it stops mid-sentence ("consistent hashing and")
 const NO_NEW_WORDS = 1.5; // noisy room, no silence: this long without new words is the end
+const NO_NEW_WORDS_OPEN = 3; // …when it stops mid-sentence
 const MAX_SECS = 25;
 
 // Last words that mean the sentence isn't over yet.
@@ -98,8 +99,9 @@ export class PhraseDetector {
       this.phrase = null;
       return;
     }
-    const stuck = !!p.text && p.textAt - p.changedAt >= NO_NEW_WORDS;
-    if (p.quiet >= (OPEN_END.test(p.text) ? END_QUIET_OPEN : END_QUIET) || length >= MAX_SECS || stuck) this.finish(stuck);
+    const open = OPEN_END.test(p.text);
+    const stuck = !!p.text && p.textAt - p.changedAt >= (open ? NO_NEW_WORDS_OPEN : NO_NEW_WORDS);
+    if (p.quiet >= (open ? END_QUIET_OPEN : END_QUIET) || length >= MAX_SECS || stuck) this.finish(stuck);
   }
 
   /** Ends the current phrase now, without waiting for a pause. */
