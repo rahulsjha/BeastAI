@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/contexts";
 import { fetchSTT } from "@/lib";
-import { getDefaultMic } from "@/lib/default-mic";
+import { openMic } from "@/lib/default-mic";
 import { floatArrayToWav } from "@/lib/utils";
 import { type LiveRecognizer, prepareRecognizer, startRecognizer } from "@/lib/live-recognizer";
 import { cleanTranscript, isNoiseTranscript } from "@/lib/functions/transcript-filter";
@@ -79,7 +79,8 @@ export function useVoiceInput(opts: { onText: (text: string, target: VoiceTarget
   onText.current = opts.onText;
   const stt = useRef({ selectedSttProvider, allSttProviders });
   stt.current = { selectedSttProvider, allSttProviders };
-  const deviceId = selectedAudioDevices?.input?.id;
+  const chosenMic = useRef(selectedAudioDevices?.input);
+  chosenMic.current = selectedAudioDevices?.input;
 
   const show = (s: Session) => {
     if (s.cancelled) return;
@@ -159,10 +160,7 @@ export function useVoiceInput(opts: { onText: (text: string, target: VoiceTarget
       try {
         // No echo cancellation: it can remove quiet speech, and dictation doesn't need it.
         const audio = { echoCancellation: false, noiseSuppression: true, autoGainControl: true };
-        stream =
-          deviceId && deviceId !== "default"
-            ? await navigator.mediaDevices.getUserMedia({ audio: { ...audio, deviceId: { exact: deviceId } } })
-            : await getDefaultMic(audio);
+        stream = await openMic(chosenMic.current, audio);
         if (starting.current !== token) {
           stream.getTracks().forEach((t) => t.stop()); // cancelled while the mic was opening
           return;
@@ -244,7 +242,7 @@ export function useVoiceInput(opts: { onText: (text: string, target: VoiceTarget
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [deviceId]
+    []
   );
 
   /** Stops the mic, reads the last words and returns the whole text of the box. */

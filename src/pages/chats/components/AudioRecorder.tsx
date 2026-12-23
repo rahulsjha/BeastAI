@@ -1,3 +1,4 @@
+import { openMic } from "@/lib/default-mic";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Button } from "@/components";
 import { AudioVisualizer } from "@/pages/app/components/speech/audio-visualizer";
@@ -82,16 +83,7 @@ export const AudioRecorder = ({
 
   const startRecording = async () => {
     try {
-      const deviceId = selectedAudioDevices?.input?.id;
-
-      const audioConstraints: MediaTrackConstraints =
-        deviceId && deviceId !== "default"
-          ? { deviceId: { exact: deviceId } }
-          : {};
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: audioConstraints,
-      });
+      const stream = await openMic(selectedAudioDevices?.input);
 
       // Store in both ref and state
       streamRef.current = stream;
