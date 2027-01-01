@@ -16,6 +16,7 @@ import { CHUNK_POLL_INTERVAL_MS } from "../chat-constants";
 import { getResponseSettings, RESPONSE_LENGTHS, LANGUAGES } from "@/lib";
 import { MARKDOWN_FORMATTING_INSTRUCTIONS } from "@/config/constants";
 import { AI_PROVIDERS } from "@/config/ai-providers.constants";
+import { START_OVER } from "@/lib/folder-question";
 import { FAST_VISION_PROVIDER, LISTEN_FAST_PROVIDER } from "@/config/modes";
 
 const SCREEN_READ_PROMPT =
@@ -214,12 +215,15 @@ async function* fetchClaudeCliResponse(params: {
   model?: string;
   signal?: AbortSignal;
   imagesBase64?: string[];
+  /** Let Claude open folders on this Mac and run code, in a sandbox (Debug mode). */
+  folder?: boolean;
 }): AsyncIterable<string> {
   const {
     systemPrompt,
     userMessage,
     history = [],
     conversationId,
+    folder = false,
     model,
     signal,
     imagesBase64 = [],
@@ -228,12 +232,14 @@ async function* fetchClaudeCliResponse(params: {
   if (signal?.aborted) return;
 
   // Calls without a conversation (e.g. writing a summary) get a one-off session.
-  let session = conversationId ? cliSessions.get(conversationId) : undefined;
+  // Folder work has its own session: it runs with other tools and in its own directory.
+  const sessionKey = conversationId && folder ? `${conversationId}:folder` : conversationId;
+  let session = sessionKey ? cliSessions.get(sessionKey) : undefined;
   if (!session || history.length === 0) {
     session = { id: newId(), opened: false, seen: 0, inFlight: 0 };
-    if (conversationId) {
-      cliSessions.delete(conversationId);
-      cliSessions.set(conversationId, session);
+    if (sessionKey) {
+      cliSessions.delete(sessionKey);
+      cliSessions.set(sessionKey, session);
       if (cliSessions.size > MAX_CLI_SESSIONS) cliSessions.delete(cliSessions.keys().next().value!);
     }
   }
@@ -254,7 +260,7 @@ async function* fetchClaudeCliResponse(params: {
       context.map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`).join("\n\n") +
       "\n\nNow the user asks:\n"
     : "";
-  recordContext({ via: "claude", conversationId, sessionId, resume, catchUp, userMessage });
+  recordContext({ via: "claude", folder, conversationId, sessionId, resume, catchUp, userMessage });
   // Include the system prompt only when opening the session; on resume the
   // session already holds it, which keeps each follow-up small and fast.
   const system = systemPrompt?.trim() ?? "";
@@ -276,6 +282,22 @@ async function* fetchClaudeCliResponse(params: {
     queue.push(t);
     wake?.();
   };
+  // Folder work: show each step while it runs, then only the answer.
+  const workspace = folder ? current.id : null;
+  const steps: string[] = [];
+  let stepsShown = false;
+  const pushStep = (step: string) => {
+    steps.push(step);
+    stepsShown = true;
+    const recent = steps.slice(-8).map((s) => `- ${s}`).join("\n");
+    push(`${START_OVER}**Working on a copy of your code…**\n\n${recent}`);
+  };
+  const pushText = (t: string) => {
+    push(stepsShown ? START_OVER + t : t);
+    stepsShown = false;
+  };
+  const stop = new AbortController();
+  signal?.addEventListener("abort", () => wake?.()); // notice Cancel at once, not at the next step
   // Busy from launch until the CLI process itself ends — even when the UI has
   // stopped reading (cancelled / replaced by a newer question).
   current.inFlight += 1;
@@ -299,8 +321,10 @@ async function* fetchClaudeCliResponse(params: {
           const res = await fetch("http://localhost:8787/claude-stream", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            signal: stop.signal,
             body: JSON.stringify({
               prompt,
+              workspace,
               model: model ?? "haiku",
               session_id: sessionId,
               resume,
@@ -322,7 +346,8 @@ async function* fetchClaudeCliResponse(params: {
               if (!line) continue;
               const msg = JSON.parse(line);
               if (msg.done) return finish(msg.success ? null : msg.error || "no response");
-              if (msg.text) push(msg.text);
+              if (msg.step) pushStep(msg.step);
+              if (msg.text) pushText(msg.text);
             }
           }
           finish();
@@ -333,10 +358,12 @@ async function* fetchClaudeCliResponse(params: {
     } else {
       // Desktop app: Rust emits claude-cli-delta events while the CLI runs.
       const { listen } = await import("@tauri-apps/api/event");
-      unlisten = await listen<{ request_id: string; text: string }>(
+      unlisten = await listen<{ request_id: string; text: string; step?: boolean }>(
         "claude-cli-delta",
         (e) => {
-          if (e.payload.request_id === requestId) push(e.payload.text);
+          if (e.payload.request_id !== requestId) return;
+          if (e.payload.step) pushStep(e.payload.text);
+          else pushText(e.payload.text);
         }
       );
       invoke<{ success: boolean; text?: string; error?: string }>(
@@ -344,6 +371,7 @@ async function* fetchClaudeCliResponse(params: {
         {
           requestId,
           prompt,
+          workspace,
           model: model ?? "haiku",
           sessionId,
           resume,
@@ -367,14 +395,14 @@ async function* fetchClaudeCliResponse(params: {
       await new Promise<void>((r) => (wake = r));
       wake = null;
     }
-    if (failure && !gotText) {
+    if (failure && (!gotText || folder)) {
       // The saved session is gone: ask again in a new one with the full context.
       if (resume && conversationId && /no conversation found|session.*not found/i.test(failure)) {
-        cliSessions.delete(conversationId);
+        cliSessions.delete(sessionKey!);
         yield* fetchClaudeCliResponse(params);
         return;
       }
-      yield `Claude CLI error: ${failure}`;
+      yield `${gotText ? START_OVER : ""}Claude CLI error: ${failure}`;
     } else if (!side) {
       // Side answers live in their fork; the main session catches up on them
       // later (they're replayed from the conversation history).
@@ -386,6 +414,11 @@ async function* fetchClaudeCliResponse(params: {
     yield `Claude CLI error: ${msg}`;
   } finally {
     unlisten?.();
+    // Cancelled or replaced: a folder run can take minutes, so stop it.
+    if (folder && !finished) {
+      stop.abort();
+      if (!(window as any).__PLUELY_WEBTEST__) invoke("claude_cli_stop", { requestId }).catch(() => {});
+    }
   }
 }
 
@@ -404,6 +437,8 @@ export async function* fetchAIResponse(params: {
   conversationId?: string;
   /** Use the system prompt as is, without the answer style and formatting rules. */
   plainPrompt?: boolean;
+  /** Debug mode: the question is about a folder on this Mac. */
+  folder?: boolean;
 }): AsyncIterable<string> {
   try {
     const {
@@ -567,6 +602,7 @@ export async function* fetchAIResponse(params: {
         userMessage,
         history,
         conversationId: params.conversationId,
+        folder: params.folder,
         model: selectedProvider.variables?.model || selectedProvider.variables?.MODEL,
         signal,
         imagesBase64,

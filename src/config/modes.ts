@@ -236,6 +236,26 @@ const SHORT_PROMPTS: Record<ModeKey, string> = {
     "Last line: how to check it works. Nothing else.",
 };
 
+/** Debug questions about a folder on this Mac: Claude opens it, fixes a copy and runs the tests. */
+export const getFolderDebugDef = (): ModeDef => ({
+  ...MODES.debug,
+  ...OPUS,
+  systemPrompt:
+    GENERAL_RULES.trim() +
+    "\n\nReply in exactly this structure, short and plain:\n" +
+    "**Answer:** the bug and the fix in one sentence.\n" +
+    "**Code checked:** the folder, and what the code does in 1-2 lines.\n" +
+    "**Root cause:** 1-2 lines with file:line for each bug.\n" +
+    "**Corrected code:** for each changed file, its path and then the COMPLETE corrected file in a code block. " +
+    "If a file is over 150 lines, give the complete corrected function(s) instead and say so.\n" +
+    "**Tested:** a table with the command and its real result BEFORE and AFTER the fix.\n" +
+    (getAnswerStyle("debug").length === "short"
+      ? "Keep everything except the code under 80 words.\n"
+      : "**Check it yourself:** the one command to run.\n") +
+    "End with: Your files were not changed; this was tested on a copy.\n" +
+    "If the question is only about what the code does, reply with just Answer and Code checked. If nothing is broken, say so and show the passing test result.",
+});
+
 /** The mode definition to use right now, with the chosen length and model. */
 export const getModeDef = (mode: ModeKey): ModeDef => {
   const def = MODES[mode];

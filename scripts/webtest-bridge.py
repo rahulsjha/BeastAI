@@ -17,8 +17,13 @@ Env: GROQ_API_KEY (for groq* routing). Never writes keys to disk.
 """
 import json
 import os
+import re
+import select
 import shutil
+import socket
 import subprocess
+import threading
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -33,6 +38,42 @@ if not os.path.exists(CLAUDE):
 # default one -> first words ~3-4s sooner, same model and effort.
 ANSWER_ONLY = ["--tools", "", "--strict-mcp-config", "--setting-sources", "",
                "--system-prompt", "You are answering inside a live-interview overlay. Never write files or run code or commands. Do read any files or images referenced with @ (they are the user's screenshots and documents) and use them. Write the full answer, including complete code, directly in your reply."]
+
+
+# Folder questions in Debug mode: the same instructions and sandbox rules as the app.
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src-tauri", "src")
+WORK = os.path.expanduser("~/Library/Caches/beast-folder-debug")
+FOLDER_LIMIT_S = 600
+
+
+def _folder_args():
+    return ["--tools", "Bash,Read,Edit,Write,Glob,Grep", "--permission-mode", "acceptEdits",
+            "--strict-mcp-config", "--setting-sources", "",
+            "--settings", os.path.join(SRC, "folder_debug.json"),
+            "--system-prompt", open(os.path.join(SRC, "folder_debug.txt")).read()]
+
+
+def _workspace(name):
+    """A scratch directory for one conversation's copy of the code. Old ones are removed."""
+    if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", name):
+        raise ValueError("bad workspace name")
+    os.makedirs(WORK, exist_ok=True)
+    for old in os.scandir(WORK):
+        if old.name != name and time.time() - old.stat().st_mtime > 86400:
+            shutil.rmtree(old.path, ignore_errors=True)
+    path = os.path.join(WORK, name)
+    os.makedirs(path, exist_ok=True)
+    os.utime(path)
+    return path
+
+
+def _step(tool, given):
+    """One plain line about what Claude is doing."""
+    name = os.path.basename(given.get("file_path") or given.get("path") or "")
+    if tool == "Bash":
+        return given.get("description") or "Running a command"
+    return {"Read": f"Reading {name}", "Edit": f"Fixing {name}", "Write": f"Writing {name}",
+            "Grep": f"Searching for {given.get('pattern', '')}", "Glob": "Listing files"}.get(tool, tool)
 
 
 def _child_env():
@@ -71,6 +112,15 @@ class H(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def _stop_if_gone(self, p):
+        """Cancel in the page closes the connection: stop the run then."""
+        while p.poll() is None:
+            try:
+                if select.select([self.connection], [], [], 1)[0] and not self.connection.recv(1, socket.MSG_PEEK):
+                    return p.terminate()
+            except OSError:
+                return p.terminate()
 
     def _run_claude(self, cmd, timeout=300):
         p = subprocess.run(cmd + ANSWER_ONLY, env=_child_env(), cwd="/tmp",
@@ -124,23 +174,38 @@ class H(BaseHTTPRequestHandler):
                     prompt += f"\n\n@{path}"
                 cmd = [CLAUDE, "-p", prompt, "--model", model]
                 if model in ("opus", "claude-opus-5-5"):
-                    cmd += ["--effort", "high"]
+                    cmd += ["--effort", "medium" if data.get("workspace") else "high"]  # a folder run proves its fix with tests
                 sid, resume = data.get("session_id"), data.get("resume")
                 if sid:
                     cmd += (["--resume", sid] if resume else ["--session-id", sid])
                     if resume and data.get("fork"):
                         cmd += ["--fork-session"]  # side question while the session is busy
-                cmd += ["--output-format", "stream-json", "--include-partial-messages", "--verbose"] + ANSWER_ONLY
+                cmd += ["--output-format", "stream-json", "--include-partial-messages", "--verbose"]
+                folder = data.get("workspace")
+                cwd = _workspace(folder) if folder else "/tmp"
+                cmd += _folder_args() if folder else ANSWER_ONLY
                 self.send_response(200); self._cors()
                 self.send_header("Content-Type", "application/x-ndjson")
                 self.send_header("Cache-Control", "no-cache"); self.end_headers()
-                p = subprocess.Popen(cmd, env=_child_env(), cwd="/tmp", stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                p = subprocess.Popen(cmd, env=_child_env(), cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                timer = threading.Timer(FOLDER_LIMIT_S, p.terminate)
+                if folder:
+                    timer.start()
+                    threading.Thread(target=self._stop_if_gone, args=(p,), daemon=True).start()
                 final = {"done": True, "success": False, "error": "no result"}
                 for line in p.stdout:
                     try:
                         j = json.loads(line)
                     except Exception:
                         continue
+                    if folder and j.get("type") == "assistant":
+                        try:
+                            for c in j["message"]["content"]:
+                                if c.get("type") == "tool_use":
+                                    self.wfile.write((json.dumps({"step": _step(c["name"], c["input"])}) + "\n").encode()); self.wfile.flush()
+                        except OSError:  # cancelled in the app
+                            p.terminate(); timer.cancel()
+                            return
                     if j.get("type") == "stream_event":
                         d = j.get("event", {}).get("delta", {})
                         if d.get("type") == "text_delta":
@@ -149,6 +214,7 @@ class H(BaseHTTPRequestHandler):
                         final = {"done": True, "success": not j.get("is_error"), "text": j.get("result"),
                                  "error": j.get("result") if j.get("is_error") else None}
                 p.wait()
+                timer.cancel()
                 if final.get("error") == "no result" and p.returncode != 0:
                     final["error"] = (p.stderr.read() or "claude CLI failed").strip()[-500:]
                 self.wfile.write((json.dumps(final) + "\n").encode()); self.wfile.flush()
