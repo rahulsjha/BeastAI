@@ -2,7 +2,7 @@
 
 In **Debug** mode, ask about code on your Mac by typing or speaking:
 
-- "check my downloads folder, fitbot project, find the bug and give corrected code"
+- "check my downloads folder, invoice project, find the bug and give corrected code"
 - "open ~/code/app/main.py and fix the error"
 
 Beast finds the folder, copies the code, runs its tests, fixes the cause, runs the tests again, and answers with the complete corrected code and the results before and after. Follow-up questions stay with the same code.

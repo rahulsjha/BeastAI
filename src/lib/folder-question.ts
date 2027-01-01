@@ -10,7 +10,7 @@ const PATTERNS = [
   /(?:^|[\s"'`(])(?:~|\/Users\/[^/\s]+)\/[^\s"'`)]+/, // a path
   new RegExp(`\\b(?:${PLACE})\\s*(?:folder|director|->|→|>|/)`, "i"), // "downloads folder", "downloads -> app"
   new RegExp(`\\b(?:in|from|inside|under|on|open|access|check|read)\\s+(?:my|the)?\\s*(?:device(?:'s)?\\s+)?(?:downloads|desktop)\\b`, "i"),
-  new RegExp(`\\b(?:${VERB})\\b.{0,60}\\b(?:my|this|the|that)\\s+(?:[\\w.-]+\\s+){0,4}(?:${KIND})\\b`, "i"), // "fix the fitbot project"
+  new RegExp(`\\b(?:${VERB})\\b.{0,60}\\b(?:my|this|the|that)\\s+(?:[\\w.-]+\\s+){0,4}(?:${KIND})\\b`, "i"), // "fix the invoice project"
   new RegExp(`\\b(?:${KIND})\\s+(?:called|named)\\b`, "i"),
 ];
 // "How would you debug the project build in general?" is an interview question, not a request to open files.
