@@ -144,6 +144,10 @@ fn workspace_dir(name: &str) -> Result<std::path::PathBuf, String> {
     }
     let dir = root.join(name);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let open = dir.join("open");
+    std::fs::write(&open, include_str!("folder_open.sh")).map_err(|e| e.to_string())?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
     Ok(dir)
 }
 
@@ -526,7 +530,7 @@ pub async fn claude_cli_stream(
     let mut cmd = base_command(&bin);
     cmd.arg("--model").arg(&model);
     if model == "opus" || model == "claude-opus-5-5" {
-        // A folder run proves its fix with tests, so medium effort is enough and much faster.
+        // A folder run proves its fix with tests, so medium effort is enough and faster.
         cmd.arg("--effort").arg(if workspace.is_some() { "medium" } else { "high" });
     }
     if let Some(sid) = session_id.as_ref() {

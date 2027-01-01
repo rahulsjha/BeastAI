@@ -9,6 +9,7 @@
     }
   },
   "permissions": {
+    "allow": ["Bash"],
     "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.gnupg/**)", "Read(~/.config/**)", "Read(~/.claude/**)", "Read(~/Library/Keychains/**)", "Read(~/**/.env)", "Read(~/**/.env.local)", "Read(~/**/.env.production)"]
   }
 }

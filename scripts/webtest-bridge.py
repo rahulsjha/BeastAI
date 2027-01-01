@@ -64,6 +64,8 @@ def _workspace(name):
     path = os.path.join(WORK, name)
     os.makedirs(path, exist_ok=True)
     os.utime(path)
+    shutil.copy(os.path.join(SRC, "folder_open.sh"), os.path.join(path, "open"))
+    os.chmod(os.path.join(path, "open"), 0o755)
     return path
 
 
@@ -174,7 +176,7 @@ class H(BaseHTTPRequestHandler):
                     prompt += f"\n\n@{path}"
                 cmd = [CLAUDE, "-p", prompt, "--model", model]
                 if model in ("opus", "claude-opus-5-5"):
-                    cmd += ["--effort", "medium" if data.get("workspace") else "high"]  # a folder run proves its fix with tests
+                    cmd += ["--effort", os.environ.get("BEAST_FOLDER_EFFORT", "medium") if data.get("workspace") else "high"]  # a folder run proves its fix with tests
                 sid, resume = data.get("session_id"), data.get("resume")
                 if sid:
                     cmd += (["--resume", sid] if resume else ["--session-id", sid])
