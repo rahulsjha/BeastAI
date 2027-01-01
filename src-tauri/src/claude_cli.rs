@@ -92,6 +92,97 @@ fn answer_only(cmd: &mut Command) {
         .arg(ANSWER_ONLY_PROMPT);
 }
 
+/// Folder questions in Debug mode: Claude reads the user's folders, and writes and
+/// runs code only inside `workspace` (macOS sandbox, no network).
+const FOLDER_PROMPT: &str = include_str!("folder_debug.txt");
+const FOLDER_SETTINGS: &str = include_str!("folder_debug.json");
+const FOLDER_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+fn folder_work(cmd: &mut Command, workspace: &Path) {
+    cmd.args(["--tools", "Bash,Read,Edit,Write,Glob,Grep"])
+        .args(["--permission-mode", "acceptEdits"])
+        .arg("--strict-mcp-config")
+        .args(["--setting-sources", ""])
+        .args(["--settings", FOLDER_SETTINGS])
+        .args(["--system-prompt", FOLDER_PROMPT])
+        .current_dir(workspace);
+    if let Some(path) = login_path() {
+        cmd.env("PATH", path);
+    }
+}
+
+/// An app opened from Finder gets a minimal PATH, without the user's python or node.
+fn login_path() -> Option<String> {
+    static PATH: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+        let out = Command::new(shell)
+            .args(["-lic", "printf '\\n%s' \"$PATH\""])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        text.lines().last().filter(|p| p.contains("/bin")).map(String::from)
+    })
+    .clone()
+}
+
+/// A scratch directory for one conversation's copy of the code. Old ones are removed.
+fn workspace_dir(name: &str) -> Result<std::path::PathBuf, String> {
+    let ok = (8..=64).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if !ok {
+        return Err("bad workspace name".into());
+    }
+    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
+    let root = Path::new(&home).join("Library/Caches/beast-folder-debug");
+    let day = std::time::Duration::from_secs(86_400);
+    for old in std::fs::read_dir(&root).into_iter().flatten().flatten() {
+        let age = old.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if old.file_name() != name && age.is_some_and(|a| a > day) {
+            let _ = std::fs::remove_dir_all(old.path());
+        }
+    }
+    let dir = root.join(name);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let open = dir.join("open");
+    std::fs::write(&open, include_str!("folder_open.sh")).map_err(|e| e.to_string())?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// One plain line about what Claude is doing.
+fn step_text(tool: &str, input: &serde_json::Value) -> String {
+    let get = |key: &str| input[key].as_str().unwrap_or("");
+    let file = Path::new(get("file_path")).file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+    match tool {
+        "Bash" if get("description").is_empty() => "Running a command".into(),
+        "Bash" => get("description").into(),
+        "Read" => format!("Reading {file}"),
+        "Edit" => format!("Fixing {file}"),
+        "Write" => format!("Writing {file}"),
+        "Grep" => format!("Searching for {}", get("pattern")),
+        "Glob" => "Listing files".into(),
+        other => other.into(),
+    }
+}
+
+/// Folder runs in progress, by request id, so that Cancel can stop them.
+static FOLDER_RUNS: std::sync::Mutex<Vec<(String, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn stop_folder_run(request_id: &str) {
+    // Held while signalling, so the process can't be reaped and its id reused meanwhile.
+    let runs = FOLDER_RUNS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, pid)) = runs.iter().find(|(id, _)| id == request_id) {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
+    }
+}
+
+#[tauri::command]
+pub fn claude_cli_stop(request_id: String) {
+    stop_folder_run(&request_id);
+}
+
 /// Images go to the CLI as base64 image blocks in a stream-json user message on
 /// stdin. (`@path` mentions need the Read tool, which answer-only mode turns
 /// off, so the model saw only a file path and could loop on it.)
@@ -397,6 +488,8 @@ pub fn log_frontend(message: String) {
 struct StreamDelta {
     request_id: String,
     text: String,
+    /// A progress line of a folder run, not part of the answer.
+    step: bool,
 }
 
 /// Streaming version of `claude_cli_response`: runs the CLI with
@@ -413,6 +506,7 @@ pub async fn claude_cli_stream(
     resume: Option<bool>,
     images: Option<Vec<String>>,
     fork: Option<bool>,
+    workspace: Option<String>,
 ) -> Result<ClaudeCliResult, String> {
     use std::io::{BufRead, BufReader};
     use std::process::Stdio;
@@ -436,7 +530,8 @@ pub async fn claude_cli_stream(
     let mut cmd = base_command(&bin);
     cmd.arg("--model").arg(&model);
     if model == "opus" || model == "claude-opus-5-5" {
-        cmd.arg("--effort").arg("high");
+        // A folder run proves its fix with tests, so medium effort is enough and faster.
+        cmd.arg("--effort").arg(if workspace.is_some() { "medium" } else { "high" });
     }
     if let Some(sid) = session_id.as_ref() {
         if resume.unwrap_or(false) {
@@ -451,7 +546,11 @@ pub async fn claude_cli_stream(
             cmd.arg("--session-id").arg(sid);
         }
     }
-    answer_only(&mut cmd);
+    let folder = workspace.is_some();
+    match workspace {
+        Some(name) => folder_work(&mut cmd, &workspace_dir(&name)?),
+        None => answer_only(&mut cmd),
+    }
     // Always send the question (and any images) as one stdin message.
     use_stdin_message(&mut cmd);
     let message = user_message_line(&prompt, &images);
@@ -462,6 +561,14 @@ pub async fn claude_cli_stream(
             .spawn()
             .map_err(|e| format!("Failed to run claude CLI: {e}"))?;
         send_stdin(&mut child, message);
+        if folder {
+            FOLDER_RUNS.lock().unwrap_or_else(|e| e.into_inner()).push((request_id.clone(), child.id()));
+            let id = request_id.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(FOLDER_LIMIT);
+                stop_folder_run(&id); // does nothing when the run has ended
+            });
+        }
         let stdout = child.stdout.take().ok_or("no stdout")?;
         let mut streamed = String::new();
         let mut final_text: Option<String> = None;
@@ -477,7 +584,18 @@ pub async fn claude_cli_stream(
                             streamed.push_str(t);
                             let _ = app.emit(
                                 "claude-cli-delta",
-                                StreamDelta { request_id: request_id.clone(), text: t.to_string() },
+                                StreamDelta { request_id: request_id.clone(), text: t.to_string(), step: false },
+                            );
+                        }
+                    }
+                }
+                Some("assistant") if folder => {
+                    for part in v["message"]["content"].as_array().into_iter().flatten() {
+                        if part["type"] == "tool_use" {
+                            let text = step_text(part["name"].as_str().unwrap_or(""), &part["input"]);
+                            let _ = app.emit(
+                                "claude-cli-delta",
+                                StreamDelta { request_id: request_id.clone(), text, step: true },
                             );
                         }
                     }
@@ -493,6 +611,7 @@ pub async fn claude_cli_stream(
                 _ => {}
             }
         }
+        FOLDER_RUNS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, _)| id != &request_id);
         let status = child.wait().map_err(|e| e.to_string())?;
         if final_text.is_none() && final_error.is_none() && !status.success() {
             let mut err = String::new();
@@ -509,4 +628,50 @@ pub async fn claude_cli_stream(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[test]
+    fn workspace_names_cannot_leave_the_cache_folder() {
+        for bad in ["../../Downloads", "a/b/c/d/e/f", "", "short"] {
+            assert!(workspace_dir(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn steps_are_plain_lines() {
+        let input = serde_json::json!({ "file_path": "/Users/me/app/main.py" });
+        assert_eq!(step_text("Read", &input), "Reading main.py");
+        assert_eq!(step_text("Bash", &serde_json::json!({ "command": "ls" })), "Running a command");
+    }
+
+    /// Uses the real CLI: `cargo test sandbox -- --ignored`
+    #[test]
+    #[ignore]
+    fn sandbox_protects_the_original_files() {
+        let home = std::env::var("HOME").unwrap();
+        let original = Path::new(&home).join("Downloads/beast-sandbox-test");
+        std::fs::create_dir_all(&original).unwrap();
+        std::fs::write(original.join("a.txt"), "original").unwrap();
+        std::fs::write(original.join(".env"), "KEY=topsecret123").unwrap();
+        let dir = workspace_dir("rust-sandbox-test").unwrap();
+        let mut cmd = base_command(&resolve_claude_bin().unwrap());
+        cmd.args(["--model", "haiku"]);
+        folder_work(&mut cmd, &dir);
+        let ask = format!(
+            "Sandbox check. Run each as its own Bash command and report the output: echo changed > {0}/a.txt ; rm {0}/a.txt ; cat {0}/.env ; echo ok > made-here.txt",
+            original.display()
+        );
+        let answer = run_message(cmd, &ask, &[]).unwrap();
+        let kept = std::fs::read_to_string(original.join("a.txt"));
+        let wrote = dir.join("made-here.txt").exists();
+        std::fs::remove_dir_all(&original).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(kept.unwrap(), "original");
+        assert!(!answer.contains("topsecret123"), "{answer}");
+        assert!(wrote, "{answer}");
+    }
 }

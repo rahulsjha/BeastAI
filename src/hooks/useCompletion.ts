@@ -4,7 +4,8 @@ import { useWindowResize } from "./useWindow";
 import { useGlobalShortcuts } from "@/hooks";
 import { MAX_FILES } from "@/config";
 import { useApp } from "@/contexts";
-import { getModeDef, type ModeKey } from "@/config/modes";
+import { getFolderDebugDef, getModeDef, type ModeKey } from "@/config/modes";
+import { addChunk, asksAboutFolder } from "@/lib/folder-question";
 import { downscalePng } from "@/lib/image-resize";
 import { addQA } from "@/lib/storage/qa-history";
 import { refreshSummary } from "@/lib/conversation-summary";
@@ -217,6 +218,9 @@ export const useCompletion = () => {
     };
   };
 
+  // The conversation whose last folder question opened code on this Mac.
+  const folderChatRef = useRef<string | null>(null);
+
   const submit = useCallback(
     async (speechText?: string, opts?: { mode?: string; fast?: boolean }) => {
       // Attachments can be sent without a message; use a sensible default.
@@ -230,7 +234,12 @@ export const useCompletion = () => {
           : typed;
       const submitStartedAt = Date.now();
       // A queued job can ask for its own mode without changing the UI mode.
-      const overrideDef = opts?.mode ? getModeDef(opts.mode as ModeKey) : undefined;
+      // Debug questions about a folder on this Mac open it; follow-ups stay with that code.
+      const folder =
+        (opts?.mode ?? currentMode) === "debug" &&
+        (asksAboutFolder(input) ||
+          (!!folderChatRef.current && folderChatRef.current === state.currentConversationId && !state.attachedFiles.length));
+      const overrideDef = folder ? getFolderDebugDef() : opts?.mode ? getModeDef(opts.mode as ModeKey) : undefined;
       const selectedAIProvider = overrideDef
         ? { provider: overrideDef.aiProvider, variables: overrideDef.aiVariables }
         : modeProvider;
@@ -265,6 +274,7 @@ export const useCompletion = () => {
       const signal = abortControllerRef.current.signal;
       // Known before the first answer, so its session and summary belong to it.
       const conversationId = state.currentConversationId || generateConversationId("chat");
+      if (folder) folderChatRef.current = conversationId;
 
       try {
         // Prepare message history for the AI
@@ -352,6 +362,7 @@ export const useCompletion = () => {
             imagesBase64,
             signal,
             conversationId,
+            folder,
             // Debug keeps top quality: screenshots go to Claude Opus (lean CLI start),
             // not the fast Groq vision path used by the other modes.
             noFastVision: (opts?.mode ?? currentMode) === "debug" && !!selectedAIProvider.variables.model?.includes("opus"),
@@ -366,7 +377,7 @@ export const useCompletion = () => {
               return; // Request was cancelled, stop processing
             }
 
-            fullResponse += chunk;
+            fullResponse = addChunk(fullResponse, chunk);
             screen.update(fullResponse);
           }
           screen.flush();
